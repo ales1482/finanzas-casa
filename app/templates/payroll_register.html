@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% set hide_fab = True %}
+{% block content %}
+<div class="top"><div><div class="muted small"><a href="/nomina">Nómina</a></div><h1>{{ t.name }}</h1></div></div>
+<form method="post" id="pf">
+<div class="card" style="margin-bottom:10px">
+  <div class="row">
+    <div class="field" style="margin:0"><label>Fecha</label><input type="date" name="date" value="{{ d }}"></div>
+    <div class="field" style="margin:0;flex:0 0 150px"><label>Tasa del día (RD$ por US$)</label><input name="rate" id="rate" value="{{ rate }}" inputmode="decimal"></div>
+  </div>
+</div>
+<div class="card" style="margin-bottom:14px;position:sticky;top:6px;z-index:5;padding:10px 16px">
+  <div class="row">
+    <div><div class="xs muted">Entra</div><div class="num small" id="tin" style="font-weight:650">0</div></div>
+    <div><div class="xs muted">Se reparte</div><div class="num small" id="tout" style="font-weight:650">0</div></div>
+    <div><div class="xs muted">Queda</div><div class="num" id="trest" style="font-weight:700">0</div></div>
+  </div>
+</div>
+<div class="card scroll">
+<table class="tight">
+  <thead><tr><th></th><th>Concepto</th><th>Destino</th><th class="right">Monto RD$</th></tr></thead>
+  <tbody>
+  {% for l in t.lines %}
+  {% set usd = l.to_account and l.to_account.currency == 'USD' %}
+  <tr class="pl" data-kind="{{l.kind}}" data-usd="{{ 1 if usd else 0 }}">
+    <td><input type="checkbox" name="inc_{{l.id}}" checked class="inc"></td>
+    <td><input name="desc_{{l.id}}" value="{{ l.description }}" style="min-width:220px">
+      <div class="xs muted" style="margin-top:2px">{{ {'ingreso':'Ingreso','gasto':'Gasto','transferencia':'Transferencia','entrada':'Entra desde'}[l.kind] }}{% if l.category %} · {{ l.category.name }}{% endif %}</div></td>
+    <td class="small">{% if l.kind == 'ingreso' %}<span class="pos">→ {{ t.account.name }}</span>{% elif l.kind == 'gasto' %}Gasto directo{% elif l.kind == 'entrada' %}← {{ l.to_account.name if l.to_account }}{% else %}→ {{ l.to_account.name if l.to_account }}{% if l.to_envelope %} · {{ l.to_envelope.name }}{% endif %}{% endif %}
+      {% if usd %}<div class="usdbox" style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap">
+        <span class="xs muted">Tasa</span><input name="rate_{{l.id}}" class="lrate num" value="{{ l.rate or rate }}" inputmode="decimal" style="width:76px;padding:4px 6px">
+        <span class="xs muted">= US$</span><input name="usd_{{l.id}}" class="usd num" inputmode="decimal" style="width:96px;padding:4px 6px;font-weight:600">
+      </div>{% endif %}</td>
+    <td style="width:150px"><input class="amt right num" name="amt_{{l.id}}" value="{{ l.amount|plain }}" inputmode="decimal"></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="card" style="margin-top:14px">
+  <label style="font-weight:400"><input type="checkbox" name="update_template" checked> Guardar estos montos y tasas en la plantilla para la próxima quincena</label>
+  <p class="xs muted" style="margin:8px 0 0">En los pagos a cuentas o tarjetas en dólares, el monto se descuenta en RD$ de la nómina y llega en US$ según la tasa de esa línea. Si sabes el monto exacto en US$ que se acreditó, escríbelo y la tasa se recalcula.</p>
+  <div style="margin-top:12px"><button class="btn primary">Registrar {{ t.lines|length }} movimientos</button> <a class="btn ghost" href="/nomina">Cancelar</a></div>
+</div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+const f = document.getElementById('pf');
+const num = s => parseFloat(String(s || '0').replace(/,/g, '')) || 0;
+const fmt = v => v.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+// Pagos a cuentas en dólares: se escribe el monto en RD$ y la tasa; el US$ se calcula (o se escribe y se recalcula la tasa)
+function usdFrom(r) { const v = num(r.querySelector('.amt').value), rt = num(r.querySelector('.lrate').value);
+  r.querySelector('.usd').value = rt ? (v / rt).toFixed(2) : ''; }
+document.querySelectorAll('.pl').forEach(r => {
+  if (!r.querySelector('.usd')) return;
+  usdFrom(r);
+  r.querySelector('.amt').addEventListener('input', () => usdFrom(r));
+  r.querySelector('.lrate').addEventListener('input', () => usdFrom(r));
+  r.querySelector('.usd').addEventListener('input', e => { const u = num(e.target.value), v = num(r.querySelector('.amt').value);
+    if (u) r.querySelector('.lrate').value = (v / u).toFixed(4); });
+});
+document.getElementById('rate').addEventListener('input', e => {
+  document.querySelectorAll('.pl').forEach(r => { const lr = r.querySelector('.lrate'); if (lr) { lr.value = e.target.value; usdFrom(r); } });
+});
+function calc() {
+  let i = 0, o = 0;
+  document.querySelectorAll('.pl').forEach(r => {
+    const on = r.querySelector('.inc').checked, v = num(r.querySelector('.amt').value);
+    r.style.opacity = on ? 1 : .4;
+    if (!on) return;
+    if (['ingreso', 'entrada'].includes(r.dataset.kind)) i += v; else o += v;
+  });
+  document.getElementById('tin').textContent = fmt(i);
+  document.getElementById('tout').textContent = fmt(o);
+  const rest = document.getElementById('trest'); rest.textContent = fmt(i - o);
+  rest.className = 'num ' + (Math.abs(i - o) < 0.005 ? 'pos' : 'neg');
+}
+f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
+</script>{% endblock %}

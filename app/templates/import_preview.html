@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cat_select %}
+{% block content %}
+<div class="top"><div><h1>Vista previa</h1><div class="muted small">{{ items|length }} movimientos para {{ acc.name }} · {{ items|selectattr('dup')|list|length }} parecen duplicados (desmarcados)</div></div></div>
+<form method="post" action="/importar/confirmar">
+  <input type="hidden" name="token" value="{{token}}"><input type="hidden" name="account_id" value="{{acc.id}}">
+  {% if acc.envelopes %}<div class="card" style="margin-bottom:12px;max-width:420px"><label>Sobre para estos movimientos</label>
+    <select name="envelope_id"><option value="">Sin sobre</option>{% for e in acc.envelopes %}<option value="{{e.id}}">{{e.name}}</option>{% endfor %}</select></div>{% endif %}
+  <div class="card scroll">
+  <table class="tight">
+    <thead><tr><th><input type="checkbox" checked onclick="document.querySelectorAll('.inc').forEach(c=>c.checked=this.checked)"></th><th>Fecha</th><th>Descripción</th><th class="right">Monto</th><th>Categoría</th></tr></thead>
+    <tbody>
+    {% for i in items %}
+    <tr style="{{ 'opacity:.5' if i.dup }}">
+      <td><input type="checkbox" class="inc" name="inc_{{loop.index}}" {{ '' if i.dup else 'checked' }}>
+        <input type="hidden" name="date_{{loop.index}}" value="{{i.date}}"><input type="hidden" name="amt_{{loop.index}}" value="{{i.amount}}">
+        <input type="hidden" name="key_{{loop.index}}" value="{{i.key}}"><input type="hidden" name="desc_{{loop.index}}" value="{{i.description}}"></td>
+      <td class="small num">{{ i.date.strftime('%d/%m/%Y') }}</td>
+      <td class="small">{{ i.description }}{% if i.dup %} <span class="pill warn">duplicado</span>{% endif %}</td>
+      <td class="right num small {{ 'neg' if i.amount < 0 else 'pos' }}">{{ i.amount|money(acc.currency, sign=True) }}</td>
+      <td style="min-width:200px">{{ cat_select(groups, i.category_id, 'cat_' ~ loop.index) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div style="margin-top:14px"><button class="btn primary">Importar seleccionados</button> <a class="btn ghost" href="/importar">Cancelar</a></div>
+</form>
+{% endblock %}

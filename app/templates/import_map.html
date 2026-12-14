@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import acc_select %}
+{% macro colsel(name, val) %}<select name="{{name}}">{% for i in range(ncols) %}<option value="{{i}}" {{ 'selected' if i == val }}>Columna {{ i+1 }}</option>{% endfor %}</select>{% endmacro %}
+{% block content %}
+<div class="top"><div><h1>¿Qué es cada columna?</h1><div class="muted small">{{ filename }}</div></div></div>
+<div class="card scroll" style="margin-bottom:16px">
+  <table class="tight small">
+    <thead><tr><th>Fila</th>{% for i in range(ncols) %}<th>Col {{ i+1 }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in rows %}<tr><td class="muted">{{ loop.index }}</td>{% for i in range(ncols) %}<td>{{ r[i] if i < r|length }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table>
+</div>
+<form method="post" action="/importar/vista" class="card" style="max-width:720px">
+  <input type="hidden" name="token" value="{{token}}"><input type="hidden" name="filename" value="{{filename}}">
+  {% if p.id %}<input type="hidden" name="profile_id" value="{{p.id}}">{% endif %}
+  <div class="row wrap-m">
+    <div class="field"><label>Cuenta donde se importan</label>{{ acc_select(accounts, p.account_id) }}</div>
+    <div class="field"><label>Filas a saltar al inicio (encabezados)</label><input type="number" name="skip_rows" value="{{ p.skip_rows }}" min="0"></div>
+  </div>
+  <div class="row wrap-m">
+    <div class="field"><label>Fecha</label>{{ colsel('date_col', p.date_col) }}</div>
+    <div class="field"><label>Formato de fecha</label><select name="date_format">
+      {% for f,l in [('%d/%m/%Y','31/12/2027'),('%d-%m-%Y','31-12-2027'),('%m/%d/%Y','12/31/2027'),('%Y-%m-%d','2027-12-31'),('%d/%m/%y','31/12/27')] %}<option value="{{f}}" {{ 'selected' if p.date_format==f }}>{{l}}</option>{% endfor %}</select></div>
+    <div class="field"><label>Descripción</label>{{ colsel('desc_col', p.desc_col) }}</div>
+  </div>
+  <div class="field seg" style="max-width:420px">
+    <label><input type="radio" name="amount_mode" value="single" {{ 'checked' if p.amount_mode!='split' }} onchange="am()"><span>Una columna de monto</span></label>
+    <label><input type="radio" name="amount_mode" value="split" {{ 'checked' if p.amount_mode=='split' }} onchange="am()"><span>Débito y crédito separados</span></label>
+  </div>
+  <div class="row wrap-m">
+    <div class="field" id="m1"><label>Monto</label>{{ colsel('amount_col', p.amount_col) }}</div>
+    <div class="field m2"><label>Débito (salidas)</label>{{ colsel('debit_col', p.debit_col) }}</div>
+    <div class="field m2"><label>Crédito (entradas)</label>{{ colsel('credit_col', p.credit_col) }}</div>
+  </div>
+  <div class="row wrap-m">
+    <label style="font-weight:400"><input type="checkbox" name="invert_sign" {{ 'checked' if p.invert_sign }}> Invertir signo (si los gastos vienen en positivo, típico en tarjetas)</label>
+    <label style="font-weight:400"><input type="checkbox" name="decimal_comma" {{ 'checked' if p.decimal_comma }}> Usa coma decimal (1.234,56)</label>
+  </div>
+  <div class="field" style="margin-top:12px"><label>Guardar esta configuración como (opcional)</label><input name="save_name" value="{{ p.name or '' }}" placeholder="Ej.: Popular - Miscelaneos"></div>
+  <button class="btn primary">Ver vista previa</button>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+function am(){const s=document.querySelector('input[name=amount_mode]:checked').value==='split';document.getElementById('m1').style.display=s?'none':'';document.querySelectorAll('.m2').forEach(e=>e.style.display=s?'':'none')}am();
+</script>{% endblock %}

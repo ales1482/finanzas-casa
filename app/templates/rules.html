@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cat_select %}
+{% block content %}
+<div class="top"><div><h1>Reglas</h1><div class="muted small">Si la descripción contiene la palabra clave, el movimiento recibe esa categoría. Se aplican al registrar e importar, solo si no elegiste categoría.</div></div>
+  <form method="post" action="/reglas/guardar"><input type="hidden" name="action" value="aplicar"><button class="btn">Aplicar a {{ pending }} movimientos sin categoría</button></form></div>
+<div class="card" style="margin-bottom:16px">
+  <form method="post" action="/reglas/guardar" class="row wrap-m" style="align-items:end">
+    <input type="hidden" name="action" value="nueva">
+    <div class="field"><label>Si la descripción contiene</label><input name="keyword" placeholder="Ej.: SUPERMERCADO" required></div>
+    <div class="field"><label>Categoría</label>{{ cat_select(groups, None, 'category_id', 'Elegir…', 'required') }}</div>
+    <div class="field"><label>Renombrar comercio (opcional)</label><input name="payee" placeholder="Ej.: Supermercado Bravo"></div>
+    <div class="field" style="flex:0 0 80px"><label>Prioridad</label><input name="sort" type="number" value="50"></div>
+    <div class="field" style="flex:none"><button class="btn primary">Agregar</button></div>
+  </form>
+</div>
+<div class="card scroll">
+  <table>
+    <thead><tr><th>Prioridad</th><th>Palabra clave</th><th>Categoría</th><th>Comercio</th><th></th></tr></thead>
+    <tbody>{% for r in rules %}<tr style="{{ 'opacity:.45' if not r.active }}">
+      <td class="small muted">{{ r.sort }}</td><td><code>{{ r.keyword }}</code></td>
+      <td class="small"><span class="dot" style="background:{{r.category.group.color}}"></span>{{ r.category.group.name }} › {{ r.category.name }}</td>
+      <td class="small">{{ r.payee }}</td>
+      <td class="right" style="white-space:nowrap">
+        <form method="post" action="/reglas/guardar" class="inline"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{r.id}}"><button class="btn sm ghost">{{ 'Pausar' if r.active else 'Activar' }}</button></form>
+        <form method="post" action="/reglas/guardar" class="inline"><input type="hidden" name="action" value="borrar"><input type="hidden" name="id" value="{{r.id}}"><button class="btn sm ghost danger">✕</button></form></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No hay reglas todavía.</td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="xs muted">Menor número = se revisa primero. Mayúsculas y acentos no importan.</p>
+</div>
+{% endblock %}

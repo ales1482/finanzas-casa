@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="top">
+  <h1>Cuentas</h1>
+  <div class="actions"><a class="btn" href="/saldos-iniciales">Saldos iniciales</a><a class="btn primary" href="/cuentas/nueva">+ Cuenta</a></div>
+</div>
+{% for r in rows %}
+<div class="card" style="margin-bottom:16px">
+  <h2>{{ r.label }}</h2>
+  <div class="scroll">
+  <table class="tight">
+    <thead><tr><th>Cuenta</th>{% for m in months %}<th class="right {{ 'hide-m' if not loop.last and loop.index < 10 }}">{{ MESES[m[5:]|int][:3] }} {{ m[2:4] }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for a in r.accounts %}
+      <tr style="{{ 'opacity:.5' if a.archived }}"><td><a href="/cuentas/{{a.id}}"><b>{{ a.name }}</b></a> <span class="xs muted">{{ a.currency }}</span></td>
+      {% for m in months %}{% set v = ends[m].get(a.id, 0) %}<td class="right num small {{ 'neg' if v < 0 }} {{ 'hide-m' if not loop.last and loop.index < 10 }}">{{ v|money(symbol=False) }}</td>{% endfor %}</tr>
+      {% for e in a.envelopes %}<tr><td class="small muted" style="padding-left:24px">↳ {{ e.name }}</td>
+        <td colspan="{{ months|length - 1 }}" class="hide-m"></td><td class="right num small muted">{{ ebal.get(e.id,0)|money(symbol=False) }}</td></tr>{% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endfor %}
+<p class="xs muted">Saldo al cierre de cada mes. En tarjetas de crédito, negativo = lo que debes.</p>
+{% endblock %}

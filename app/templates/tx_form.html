@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cat_select, acc_select %}
+{% set hide_fab = True %}
+{% block content %}
+<div class="top"><h1>{{ 'Nuevo movimiento' if new else 'Editar movimiento' }}</h1></div>
+<form method="post" class="card" style="max-width:620px" id="txform">
+  <input type="hidden" name="back" value="{{ back or '' }}">
+  <div class="field seg">
+    {% for k, lbl in [('gasto','Gasto'),('ingreso','Ingreso'),('transferencia','Transferencia')] %}
+    <label><input type="radio" name="kind" value="{{k}}" {{ 'checked' if t.kind == k }}><span>{{lbl}}</span></label>
+    {% endfor %}
+  </div>
+  <div class="field"><label>Monto</label>
+    <input class="amount-input num" name="amount" inputmode="decimal" placeholder="0.00" value="{{ (t.amount|abs)|plain if t.amount else '' }}" required autofocus></div>
+  <div class="row wrap-m">
+    <div class="field"><label>Fecha</label><input type="date" name="date" value="{{ t.date }}" required></div>
+    <div class="field"><label id="acclabel">Cuenta</label>{{ acc_select(accounts, t.account_id, 'account_id', attrs='id=acc') }}</div>
+  </div>
+  <div class="field" id="envbox"><label>Sobre</label><select name="envelope_id" id="env" data-selected="{{ t.envelope_id or '' }}"></select></div>
+  <div id="xfer">
+    <div class="row wrap-m">
+      <div class="field"><label>Cuenta destino</label>{{ acc_select(accounts, t.to_account_id, 'to_account_id', 'Elegir…', attrs='id=toacc') }}</div>
+      <div class="field" id="toenvbox"><label>Sobre destino</label><select name="to_envelope_id" id="toenv" data-selected="{{ t.to_envelope_id or '' }}"></select></div>
+    </div>
+    <div class="field" id="toamtbox"><label>Monto que llega <span class="muted" id="tocur"></span></label>
+      <input name="to_amount" inputmode="decimal" value="{{ t.to_amount|plain if t.to_amount else '' }}" placeholder="Se calcula con la tasa si lo dejas vacío"></div>
+  </div>
+  <div class="field"><label>Descripción</label><input name="description" value="{{ t.description }}" placeholder="Ej.: Supermercado Bravo" list="desc-hints"></div>
+  <div class="field"><label>Categoría</label>{{ cat_select(groups, t.category_id) }}
+    <div class="xs muted" style="margin-top:4px">Si la dejas vacía, se aplican las reglas automáticas.</div></div>
+  <details class="field"><summary class="small muted" style="cursor:pointer">Más opciones</summary>
+    <div class="field" style="margin-top:10px"><label>Comercio / beneficiario</label><input name="payee" value="{{ t.payee or '' }}"></div>
+    <div class="field"><label>Notas</label><textarea name="notes" rows="2">{{ t.notes or '' }}</textarea></div>
+    {% if not new %}<div class="xs muted">Registrado por {{ t.created_by or '—' }}{% if t.batch %} · lote {{ t.batch }}{% endif %}</div>{% endif %}
+  </details>
+  <div class="row" style="margin-top:6px">
+    <button class="btn primary" style="justify-content:center">Guardar</button>
+    {% if new %}<button class="btn" name="otro" value="1" style="justify-content:center">Guardar y otro</button>
+    {% else %}<button class="btn danger" name="borrar" value="1" style="justify-content:center" onclick="return confirm('¿Borrar este movimiento?')">Borrar</button>{% endif %}
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+const ENV = {{ envelopes_json|safe }}, CUR = {{ currency_json|safe }};
+txForm(ENV, CUR);
+</script>
+{% endblock %}

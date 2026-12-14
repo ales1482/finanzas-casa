@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="top"><div><h1>Importar extracto</h1><div class="muted small">Sube el archivo CSV o Excel que descargas de la página del banco o de la tarjeta.</div></div></div>
+<div class="grid g2" style="align-items:start">
+<form method="post" action="/importar/subir" enctype="multipart/form-data" class="card">
+  <div class="field"><label>Archivo (.csv, .xlsx)</label><input type="file" name="file" accept=".csv,.txt,.xlsx,.xlsm" required></div>
+  <div class="field"><label>Configuración de columnas</label>
+    <select name="profile_id"><option value="">Nueva (la defines en el siguiente paso)</option>
+    {% for p in profiles %}<option value="{{p.id}}">{{ p.name }} → {{ p.account.name }}</option>{% endfor %}</select></div>
+  <button class="btn primary">Continuar</button>
+</form>
+<div class="card">
+  <h2>Configuraciones guardadas</h2>
+  {% for p in profiles %}
+  <div class="item" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)">
+    <div><b>{{ p.name }}</b><div class="xs muted">{{ p.account.name }} · fecha col {{p.date_col+1}} ({{p.date_format}}) · {{ 'débito/crédito' if p.amount_mode=='split' else 'monto col ' ~ (p.amount_col+1) }}</div></div>
+    <form method="post" action="/importar/perfil/borrar" onsubmit="return confirm('¿Borrar configuración?')"><input type="hidden" name="id" value="{{p.id}}"><button class="btn sm ghost danger">✕</button></form>
+  </div>
+  {% else %}<p class="muted small">Aún no hay. La primera vez que importes de un banco, guarda la configuración con un nombre (ej. "Popular Miscelaneos") y la próxima vez será un clic.</p>{% endfor %}
+  <p class="xs muted" style="margin-top:12px">Los movimientos ya importados o ya registrados a mano (misma cuenta, fecha y monto) se marcan como duplicados y no se vuelven a cargar.</p>
+</div>
+</div>
+{% endblock %}

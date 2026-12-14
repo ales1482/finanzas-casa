@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block public %}
+<div class="brand" style="justify-content:center;font-size:18px"><div class="logo">₱</div>Finanzas de la Casa</div>
+<form method="post" class="card">
+  <div class="field"><label>Usuario</label><input name="username" autocomplete="username" autofocus required></div>
+  <div class="field"><label>Contraseña</label><input name="password" type="password" autocomplete="current-password" required></div>
+  <button class="btn primary" style="width:100%;justify-content:center">Entrar</button>
+</form>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="top"><h1>Categorías</h1></div>
+<div class="grid g2" style="align-items:start">
+<div class="stack">
+{% for g in groups %}
+<div class="card">
+  <form method="post" action="/categorias/guardar" class="row" style="align-items:end;margin-bottom:8px">
+    <input type="hidden" name="action" value="editar_grupo"><input type="hidden" name="id" value="{{g.id}}">
+    <div><label>Grupo</label><input name="name" value="{{g.name}}" style="font-weight:650"></div>
+    <div style="flex:0 0 70px"><label>Orden</label><input name="sort" value="{{g.sort}}" type="number"></div>
+    <div style="flex:0 0 56px"><label>Color</label><input name="color" type="color" value="{{g.color}}" style="padding:2px;height:40px"></div>
+    <label class="xs" style="flex:none;margin:0 0 10px;font-weight:400"><input type="checkbox" name="income" {{ 'checked' if g.income }}> ingresos</label>
+    <div style="flex:none"><button class="btn sm">Guardar</button></div>
+  </form>
+  <table class="tight">
+  {% for c in g.categories %}
+    <tr style="{{ 'opacity:.45' if c.archived }}"><td>
+      <form method="post" action="/categorias/guardar" class="row" style="align-items:center">
+        <input type="hidden" name="action" value="editar_cat"><input type="hidden" name="id" value="{{c.id}}">
+        <div><input name="name" value="{{c.name}}"></div>
+        <div style="flex:0 0 150px"><select name="group_id">{% for g2 in groups %}<option value="{{g2.id}}" {{ 'selected' if g2.id==c.group_id }}>{{g2.name}}</option>{% endfor %}</select></div>
+        <label class="xs" style="flex:none;margin:0;font-weight:400"><input type="checkbox" name="archived" {{ 'checked' if c.archived }}> archivada</label>
+        <div style="flex:none"><button class="btn sm">✓</button></div>
+      </form></td>
+      <td class="xs muted right" style="width:60px">{{ counts.get(c.id,0) }} mov.</td>
+      <td style="width:40px"><form method="post" action="/categorias/guardar" onsubmit="return confirm('¿Borrar {{c.name}}?')"><input type="hidden" name="action" value="borrar_cat"><input type="hidden" name="id" value="{{c.id}}"><button class="btn sm ghost danger">✕</button></form></td></tr>
+  {% endfor %}
+  </table>
+  <form method="post" action="/categorias/guardar" class="row" style="margin-top:8px">
+    <input type="hidden" name="action" value="nueva_cat"><input type="hidden" name="group_id" value="{{g.id}}">
+    <div><input name="name" placeholder="Nueva subcategoría en {{g.name}}…"></div>
+    <div style="flex:0 0 130px"><input name="default_budget" placeholder="Presup. mensual" inputmode="decimal"></div>
+    <div style="flex:none"><button class="btn sm">Agregar</button></div>
+  </form>
+</div>
+{% endfor %}
+</div>
+<div class="card">
+  <h2>Nuevo grupo</h2>
+  <form method="post" action="/categorias/guardar">
+    <input type="hidden" name="action" value="nuevo_grupo">
+    <div class="field"><label>Nombre</label><input name="name" required></div>
+    <div class="row"><div class="field"><label>Orden</label><input name="sort" type="number" value="99"></div>
+    <div class="field"><label>Color</label><input name="color" type="color" value="#6366f1" style="padding:2px;height:40px"></div></div>
+    <label style="font-weight:400"><input type="checkbox" name="income"> Es un grupo de ingresos (no entra al presupuesto)</label>
+    <button class="btn primary" style="margin-top:10px">Crear grupo</button>
+  </form>
+  <p class="xs muted" style="margin-top:14px">Las categorías con movimientos no se borran: se archivan (dejan de aparecer en las listas pero conservan su historial). Los montos de presupuesto se cambian en la pantalla Presupuesto.</p>
+</div>
+</div>
+{% endblock %}

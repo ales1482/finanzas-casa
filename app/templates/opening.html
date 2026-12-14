@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="top"><div><h1>Saldos iniciales</h1><div class="muted small">El saldo de cada cuenta y sobre en la fecha de inicio. Los movimientos se registran a partir del día siguiente.</div></div></div>
+<form method="post" class="card" style="max-width:760px">
+  <div class="field" style="max-width:260px"><label>Fecha de los saldos</label><input type="date" name="opening_date" value="{{ odate }}"></div>
+  <table class="tight">
+    <thead><tr><th>Cuenta</th><th>Moneda</th><th class="right">Saldo</th></tr></thead>
+    <tbody>
+    {% for a in accounts %}
+      <tr><td><b>{{ a.name }}</b> <span class="xs muted">{{ {'corriente':'cuenta','ahorro':'ahorro','nomina':'nómina','tarjeta':'tarjeta'}[a.kind] }}</span></td><td class="small">{{ a.currency }}</td>
+        <td style="width:200px">{% if a.envelopes %}<span class="small muted">suma de sobres + sin sobre</span>{% endif %}
+          <input class="right num" name="acc_{{a.id}}" inputmode="decimal" value="{{ a.opening_balance|plain }}" {{ 'readonly' if a.envelopes }} data-env-total="{{ a.id if a.envelopes }}"></td></tr>
+      {% for e in a.envelopes %}<tr><td class="small" style="padding-left:24px">↳ Sobre {{ e.name }}</td><td></td>
+        <td><input class="right num env-of-{{a.id}}" name="env_{{e.id}}" inputmode="decimal" value="{{ e.opening_balance|plain }}"></td></tr>{% endfor %}
+      {% if a.envelopes %}<tr><td class="small" style="padding-left:24px">↳ Sin sobre</td><td></td><td><input class="right num env-of-{{a.id}}" name="loose_{{a.id}}" inputmode="decimal" value="{{ loose.get(a.id,0)|plain }}"></td></tr>{% endif %}
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="xs muted">Tarjetas de crédito: escribe la deuda en negativo (ej. -31661.76). Si la tarjeta tiene saldo a favor, en positivo.</p>
+  <button class="btn primary">Guardar saldos</button>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('[data-env-total]').forEach(inp => {
+  const id = inp.dataset.envTotal; if (!id) return;
+  const parts = document.querySelectorAll('.env-of-' + id);
+  const sum = () => { let s = 0; parts.forEach(p => s += parseFloat((p.value || '0').replace(/,/g, '')) || 0); inp.value = s.toFixed(2); };
+  parts.forEach(p => p.addEventListener('input', sum)); sum();
+});
+</script>
+{% endblock %}

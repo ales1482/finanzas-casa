@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cat_select, acc_select %}
+{% set hide_fab = True %}
+{% macro line_row(key, l) %}
+<tr>
+  <td><input name="sort_{{key}}" value="{{ l.sort if l else '' }}" style="width:56px" type="number"></td>
+  <td><select name="kind_{{key}}" style="min-width:130px">{% for k,lbl in [('ingreso','Ingreso'),('gasto','Gasto'),('transferencia','Transferencia'),('entrada','Entra desde cuenta')] %}<option value="{{k}}" {{ 'selected' if l and l.kind==k }}>{{lbl}}</option>{% endfor %}</select></td>
+  <td><input name="desc_{{key}}" value="{{ l.description if l else '' }}" style="min-width:220px" placeholder="{{ 'Nueva línea…' if not l }}"></td>
+  <td><input name="amt_{{key}}" value="{{ l.amount|plain if l else '' }}" class="right num" style="width:110px" inputmode="decimal"></td>
+  <td>{{ cat_select(groups, l.category_id if l else None, 'cat_' ~ key, '—') }}</td>
+  <td>{{ acc_select(accounts, l.to_account_id if l else None, 'acc_' ~ key, '—') }}</td>
+  <td><input name="rate_{{key}}" value="{{ l.rate if l and l.rate else '' }}" placeholder="tasa" style="width:70px" inputmode="decimal" title="Tasa RD$ por US$ si el destino está en dólares"></td>
+  <td><select name="env_{{key}}"><option value="">—</option>{% for e in envelopes %}<option value="{{e.id}}" {{ 'selected' if l and l.to_envelope_id==e.id }}>{{e.account.name}} · {{e.name}}</option>{% endfor %}</select></td>
+  <td>{% if l %}<label class="xs" style="font-weight:400"><input type="checkbox" name="del_{{key}}"> quitar</label>{% endif %}</td>
+</tr>
+{% endmacro %}
+{% block content %}
+<div class="top"><div><div class="muted small"><a href="/nomina">Nómina</a></div><h1>{{ t.name or 'Nueva plantilla' }}</h1></div></div>
+<form method="post" action="/nomina/guardar">
+<input type="hidden" name="id" value="{{ t.id or 0 }}">
+<div class="card" style="margin-bottom:14px;max-width:760px">
+  <div class="row wrap-m">
+    <div class="field"><label>Nombre</label><input name="name" value="{{ t.name }}" required placeholder="Ej.: Alejandro - 1ra quincena"></div>
+    <div class="field"><label>Cuenta de nómina</label>{{ acc_select(accounts, t.account_id) }}</div>
+    <div class="field" style="flex:0 0 120px"><label>Día</label><select name="day">{% for dd in [15, 0, 1, 30] %}<option value="{{dd}}" {{ 'selected' if t.day==dd }}>{{ 'último' if dd==0 else dd }}</option>{% endfor %}</select></div>
+  </div>
+</div>
+<div class="card scroll">
+<table class="tight small">
+  <thead><tr><th>Orden</th><th>Tipo</th><th>Concepto</th><th class="right">Monto RD$</th><th>Categoría</th><th>Cuenta destino / origen</th><th>Tasa US$</th><th>Sobre</th><th></th></tr></thead>
+  <tbody>
+    {% for l in t.lines %}{{ line_row(l.id, l) }}{% endfor %}
+    {% for n in range(5) %}{{ line_row('n' ~ n, None) }}{% endfor %}
+  </tbody>
+</table>
+<p class="xs muted">Ingreso: el sueldo u otro ingreso que entra a la cuenta de nómina. Gasto: se paga directo desde la nómina (con categoría). Transferencia: va a otra cuenta o tarjeta (si es en US$ se convierte con la tasa). Entra desde cuenta: dinero que pasa de otra cuenta a la nómina. Guarda para ver 5 líneas vacías nuevas.</p>
+</div>
+<div style="margin-top:14px"><button class="btn primary">Guardar plantilla</button>
+  {% if t.id %}<button class="btn danger" name="borrar_plantilla" value="1" onclick="return confirm('¿Borrar la plantilla?')">Borrar plantilla</button>{% endif %}</div>
+</form>
+{% endblock %}

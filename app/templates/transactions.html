@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tx_item, cat_select, acc_select %}
+{% block content %}
+<div class="top">
+  <h1>Movimientos</h1>
+  <div class="actions">
+    {% if prev %}<div class="monthnav"><a class="btn sm" href="?mes={{prev}}&cuenta={{cuenta}}&categoria={{categoria}}&q={{q}}">‹</a><span class="m">{{ month_label(mes) }}</span><a class="btn sm" href="?mes={{next}}&cuenta={{cuenta}}&categoria={{categoria}}&q={{q}}">›</a></div>{% endif %}
+    <a class="btn primary" href="/movimientos/nuevo">+ Nuevo</a>
+  </div>
+</div>
+<form class="card" style="margin-bottom:16px;padding:12px">
+  <div class="row wrap-m">
+    <div><input name="q" value="{{q}}" placeholder="Buscar descripción…"></div>
+    <div>{{ acc_select(accounts, cuenta, 'cuenta', 'Todas las cuentas') }}</div>
+    <div>{{ cat_select(groups, categoria, 'categoria', 'Todas las categorías') }}</div>
+    <div><select name="mes"><option value="{{ mes if mes != 'todos' else '' }}">Mes seleccionado</option><option value="todos" {{ 'selected' if mes=='todos' }}>Todos los meses</option></select></div>
+    <div style="flex:none"><button class="btn">Filtrar</button></div>
+  </div>
+  {% if sin_categoria %}<input type="hidden" name="sin_categoria" value="1"><div class="small" style="margin-top:8px">Mostrando solo movimientos sin categoría · <a href="/movimientos" class="muted">quitar filtro</a></div>{% endif %}
+</form>
+<div class="card" style="padding:6px 14px">
+  <div class="list">
+  {% for d in days %}
+    <div class="day">{{ d.date.day }} {{ MESES[d.date.month] }} {{ d.date.year }}</div>
+    {% for t in d.txs %}{{ tx_item(t, cuenta or None) }}{% endfor %}
+  {% else %}<p class="muted" style="padding:20px 4px">No hay movimientos con estos filtros.</p>{% endfor %}
+  </div>
+</div>
+{% if pages > 1 %}<div class="center" style="margin-top:14px">{% for p in range(1, pages+1) %}<a class="btn sm {{ 'primary' if p == pagina }}" href="?mes={{mes}}&cuenta={{cuenta}}&categoria={{categoria}}&q={{q}}&sin_categoria={{sin_categoria}}&pagina={{p}}">{{p}}</a> {% endfor %}</div>{% endif %}
+<p class="muted small center">{{ total }} movimientos</p>
+{% endblock %}

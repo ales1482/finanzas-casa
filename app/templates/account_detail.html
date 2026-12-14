@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import tx_item, monthnav %}
+{% block content %}
+<div class="top">
+  <div><div class="muted small"><a href="/cuentas">Cuentas</a> · {{ {'corriente':'Cuenta','ahorro':'Ahorro','nomina':'Nómina','tarjeta':'Tarjeta de crédito'}[a.kind] }} · {{ a.currency }}</div>
+  <h1>{{ a.name }}</h1></div>
+  <div class="actions"><a class="btn" href="/cuentas/{{a.id}}/editar">Editar</a><a class="btn" href="/importar">Importar extracto</a><a class="btn primary" href="/movimientos/nuevo?cuenta={{a.id}}">+ Movimiento</a></div>
+</div>
+<div class="grid g3" style="margin-bottom:16px">
+  <div class="card kpi"><div class="label">Saldo actual</div><div class="value num {{ 'neg' if bal < 0 }}">{{ bal|money(a.currency) }}</div></div>
+  {% for e in a.envelopes %}<div class="card kpi"><div class="label">Sobre · {{ e.name }}</div><div class="value num {{ 'neg' if ebal.get(e.id,0) < 0 }}" style="font-size:20px">{{ ebal.get(e.id,0)|money(a.currency) }}</div>
+    {% if e.goal %}<div class="xs muted">Meta {{ e.goal|money(a.currency) }}</div>{% endif %}</div>{% endfor %}
+</div>
+<div class="card" style="margin-bottom:16px">
+  <h2>Resumen por mes</h2>
+  <div class="scroll"><table class="tight">
+    <thead><tr><th>Mes</th><th class="right">{{ 'Gastado / salidas' if a.kind=='tarjeta' else 'Débitos' }}</th><th class="right">{{ 'Pagado / entradas' if a.kind=='tarjeta' else 'Créditos' }}</th><th class="right">Saldo al cierre</th></tr></thead>
+    <tbody>{% for r in summary|reverse %}<tr><td><a href="?mes={{r.month}}">{{ month_label(r.month) }}</a></td>
+      <td class="right num neg">{{ r.out|money(symbol=False) }}</td><td class="right num pos">{{ r['in']|money(symbol=False) }}</td>
+      <td class="right num {{ 'neg' if r.balance < 0 }}"><b>{{ r.balance|money(symbol=False) }}</b></td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+<div class="card" style="padding:6px 14px">
+  <div class="top" style="margin:10px 0 0"><h2 style="margin:0">Movimientos</h2>{{ monthnav('/cuentas/' ~ a.id, ym, prev, next) }}</div>
+  <div class="list">{% for t in txs %}{{ tx_item(t, a.id) }}{% else %}<p class="muted">Sin movimientos este mes.</p>{% endfor %}</div>
+</div>
+{% endblock %}

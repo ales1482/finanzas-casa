@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="top"><h1>Ajustes</h1></div>
+<div class="grid g2" style="align-items:start">
+  <div class="stack">
+    <div class="card"><h2>Menú</h2>
+      <div class="list">
+        <a class="item" href="/nomina"><div class="main"><div class="title">Nómina</div><div class="sub">Plantillas y registro de quincenas</div></div>›</a>
+        <a class="item" href="/importar"><div class="main"><div class="title">Importar extracto</div><div class="sub">CSV o Excel del banco</div></div>›</a>
+        <a class="item" href="/reglas"><div class="main"><div class="title">Reglas</div><div class="sub">Categorización automática</div></div>›</a>
+        <a class="item" href="/categorias"><div class="main"><div class="title">Categorías</div><div class="sub">Grupos y subgrupos</div></div>›</a>
+        <a class="item" href="/saldos-iniciales"><div class="main"><div class="title">Saldos iniciales</div><div class="sub">Saldo de cada cuenta y sobre al empezar</div></div>›</a>
+        <a class="item" href="/logout"><div class="main"><div class="title">Cerrar sesión</div><div class="sub">{{ user.name }}</div></div>›</a>
+      </div>
+    </div>
+    <form method="post" class="card"><h2>Tasa del dólar</h2><input type="hidden" name="action" value="tasa">
+      <div class="row"><div><input name="usd_rate" value="{{ rate }}" inputmode="decimal"></div><div style="flex:none"><button class="btn">Guardar</button></div></div>
+      <p class="xs muted">Se usa para convertir pagos de RD$ a cuentas en US$ y para sumar gastos en US$ al presupuesto.</p></form>
+  </div>
+  <div class="stack">
+    <form method="post" class="card"><h2>Cambiar mi contraseña</h2><input type="hidden" name="action" value="clave">
+      <div class="field"><label>Actual</label><input type="password" name="actual"></div>
+      <div class="field"><label>Nueva</label><input type="password" name="nueva" minlength="6"></div>
+      <button class="btn">Cambiar</button></form>
+    <div class="card"><h2>Usuarios</h2>
+      {% for u in users %}<div class="small">{{ u.display_name }} <span class="muted">({{ u.username }})</span></div>{% endfor %}
+      <form method="post" class="row" style="margin-top:10px"><input type="hidden" name="action" value="usuario">
+        <div><input name="display_name" placeholder="Nombre"></div><div><input name="username" placeholder="usuario"></div><div><input name="password" type="password" placeholder="contraseña"></div>
+        <div style="flex:none"><button class="btn sm">Agregar</button></div></form></div>
+    <div class="card"><h2>Respaldo</h2>
+      <p class="small muted">{{ ntx }} movimientos guardados. Descarga una copia de vez en cuando.</p>
+      <a class="btn" href="/ajustes/respaldo">Descargar base de datos</a> <a class="btn" href="/ajustes/exportar">Exportar movimientos (CSV)</a>
+      {% if ntx == 0 %}<form method="post" action="/ajustes/cargar" enctype="multipart/form-data" style="margin-top:14px">
+        <label>Cargar datos iniciales (.json)</label><div class="row"><div><input type="file" name="seed" accept=".json" required></div><div style="flex:none"><button class="btn">Cargar</button></div></div></form>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="top"><h1>{{ 'Nueva cuenta' if new else 'Editar ' ~ a.name }}</h1></div>
+<form method="post" action="/cuentas/guardar" class="card" style="max-width:640px">
+  {% if not new %}<input type="hidden" name="id" value="{{a.id}}">{% endif %}
+  <div class="field"><label>Nombre</label><input name="name" value="{{ a.name or '' }}" required></div>
+  <div class="row wrap-m">
+    <div class="field"><label>Tipo</label><select name="kind">
+      {% for k,l in [('corriente','Cuenta corriente / débito'),('ahorro','Cuenta de ahorro'),('nomina','Cuenta de nómina'),('tarjeta','Tarjeta de crédito')] %}<option value="{{k}}" {{ 'selected' if a.kind==k }}>{{l}}</option>{% endfor %}</select></div>
+    <div class="field"><label>Moneda</label><select name="currency">{% for c in ['DOP','USD'] %}<option {{ 'selected' if a.currency==c }}>{{c}}</option>{% endfor %}</select></div>
+  </div>
+  <div class="row wrap-m">
+    <div class="field"><label>Saldo inicial</label><input name="opening_balance" inputmode="decimal" value="{{ a.opening_balance|plain }}">
+      <div class="xs muted" style="margin-top:4px">Tarjetas: escribe la deuda en negativo (ej. -15000).</div></div>
+    <div class="field"><label>Fecha del saldo inicial</label><input type="date" name="opening_date" value="{{ a.opening_date }}"></div>
+  </div>
+  <div class="row"><div class="field"><label>Orden</label><input name="sort" type="number" value="{{ a.sort or 0 }}"></div>
+    <div class="field"><label>&nbsp;</label><label style="font-weight:400"><input type="checkbox" name="archived" {{ 'checked' if a.archived }}> Archivada (ocultar)</label></div></div>
+  {% if not new %}
+  <h2 style="margin-top:10px">Sobres de esta cuenta</h2>
+  <p class="xs muted">Dinero apartado dentro de la cuenta (ej. Ahorros Papi). El saldo de la cuenta es la suma de sus sobres más lo que no esté en ningún sobre.</p>
+  <table class="tight"><thead><tr><th>Nombre</th><th>Saldo inicial</th><th>Meta</th><th></th></tr></thead><tbody>
+  {% for e in a.envelopes %}<tr><td><input name="env_name_{{e.id}}" value="{{e.name}}"></td><td><input name="env_open_{{e.id}}" value="{{ e.opening_balance|plain }}" inputmode="decimal"></td>
+    <td><input name="env_goal_{{e.id}}" value="{{ e.goal|plain }}" inputmode="decimal"></td><td><label class="xs" style="font-weight:400"><input type="checkbox" name="env_del_{{e.id}}"> borrar</label></td></tr>{% endfor %}
+  <tr><td><input name="new_env_name" placeholder="Nuevo sobre…"></td><td><input name="new_env_open" placeholder="0.00" inputmode="decimal"></td><td><input name="new_env_goal" placeholder="0.00" inputmode="decimal"></td><td></td></tr>
+  </tbody></table>
+  {% endif %}
+  <div style="margin-top:16px"><button class="btn primary">Guardar</button> <a class="btn ghost" href="/cuentas">Cancelar</a></div>
+</form>
+{% endblock %}

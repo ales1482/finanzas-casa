@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block public %}
+<h1 style="margin-bottom:6px">Bienvenido</h1>
+<p class="muted">Crea los usuarios de la familia. Opcionalmente, sube el archivo de datos iniciales que te preparó Claude.</p>
+<form method="post" enctype="multipart/form-data" class="card stack">
+  <div>
+    <h3 style="margin-bottom:8px">Usuario 1</h3>
+    <div class="row"><div class="field"><label>Nombre</label><input name="n1" value="Alejandro" required></div>
+    <div class="field"><label>Usuario</label><input name="u1" value="alejandro" required></div></div>
+    <div class="field"><label>Contraseña</label><input name="p1" type="password" minlength="6" required></div>
+  </div>
+  <div>
+    <h3 style="margin-bottom:8px">Usuario 2</h3>
+    <div class="row"><div class="field"><label>Nombre</label><input name="n2" value="Carmen"></div>
+    <div class="field"><label>Usuario</label><input name="u2" value="carmen"></div></div>
+    <div class="field"><label>Contraseña</label><input name="p2" type="password" minlength="6"></div>
+  </div>
+  <div class="field"><label>Datos iniciales (opcional, archivo .json)</label><input type="file" name="seed" accept=".json"></div>
+  <button class="btn primary" style="width:100%;justify-content:center">Crear y continuar</button>
+</form>
+{% endblock %}

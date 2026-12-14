@@ -1,0 +1,50 @@
+{% macro tx_item(t, acc_id=None) %}
+{% set out = t.amount < 0 %}
+<a class="item" href="/movimientos/{{t.id}}">
+  <div class="avatar" {% if t.category %}style="background:{{t.category.group.color}}22;color:{{t.category.group.color}}"{% endif %}>{{ (t.payee or t.description)[:2]|upper }}</div>
+  <div class="main">
+    <div class="title">{{ t.payee or t.description }}</div>
+    <div class="sub">
+      {% if t.kind == 'transferencia' %}↔ {{ t.account.name }}{% if t.envelope %} · {{t.envelope.name}}{% endif %} → {{ t.to_account.name }}{% if t.to_envelope %} · {{t.to_envelope.name}}{% endif %}
+      {% else %}{{ t.account.name }}{% if t.envelope %} · {{ t.envelope.name }}{% endif %}{% endif %}
+      {% if t.category %} · {{ t.category.name }}{% elif t.kind != 'transferencia' %} · <span class="pill warn">Sin categoría</span>{% endif %}
+    </div>
+  </div>
+  <div class="right">
+    {% if acc_id and t.to_account_id == acc_id and t.account_id != acc_id %}
+      <div class="num pos">{{ t.to_amount|money(t.to_account.currency, sign=True) }}</div>
+    {% elif t.kind == 'transferencia' %}
+      <div class="num">{{ (-t.amount)|money(t.account.currency) }}</div>
+      {% if t.to_account and t.to_account.currency != t.account.currency %}<div class="xs muted num">{{ t.to_amount|money(t.to_account.currency) }}</div>{% endif %}
+    {% else %}
+      <div class="num {{ 'neg' if out else 'pos' }}">{{ t.amount|money(t.account.currency, sign=True) }}</div>
+    {% endif %}
+  </div>
+</a>
+{% endmacro %}
+
+{% macro monthnav(base, ym, prev, next, extra='') %}
+<div class="monthnav">
+  <a class="btn sm" href="{{base}}?mes={{prev}}{{extra}}">‹</a>
+  <span class="m">{{ month_label(ym) }}</span>
+  <a class="btn sm" href="{{base}}?mes={{next}}{{extra}}">›</a>
+</div>
+{% endmacro %}
+
+{% macro bar(pct) %}<div class="bar {{ 'over' if pct > 100 else ('near' if pct > 85 else '') }}"><i style="width:{{ [pct,100]|min }}%"></i></div>{% endmacro %}
+
+{% macro cat_select(groups, selected=None, name='category_id', empty='Sin categoría', attrs='') %}
+<select name="{{name}}" {{attrs|safe}}>
+  <option value="">{{ empty }}</option>
+  {% for g in groups %}<optgroup label="{{ g.name }}">
+    {% for c in g.categories if not c.archived or c.id == selected %}<option value="{{c.id}}" {{ 'selected' if c.id == selected }}>{{ c.name }}</option>{% endfor %}
+  </optgroup>{% endfor %}
+</select>
+{% endmacro %}
+
+{% macro acc_select(accounts, selected=None, name='account_id', empty=None, attrs='') %}
+<select name="{{name}}" {{attrs|safe}}>
+  {% if empty %}<option value="">{{ empty }}</option>{% endif %}
+  {% for a in accounts %}<option value="{{a.id}}" {{ 'selected' if a.id == selected }}>{{ a.name }}{% if a.currency != 'DOP' %} ({{a.currency}}){% endif %}</option>{% endfor %}
+</select>
+{% endmacro %}
