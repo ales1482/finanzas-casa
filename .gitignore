@@ -1,0 +1,6 @@
+data/
+*.db
+*.json.local
+__pycache__/
+.venv/
+datos_iniciales*.json
