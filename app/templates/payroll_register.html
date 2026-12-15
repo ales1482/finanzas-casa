@@ -8,12 +8,25 @@
 </div>
 {% endmacro %}
 {% block content %}
-<div class="top"><div><div class="muted small"><a href="/nomina">Nómina</a></div><h1>{{ t.name }}</h1></div></div>
+<div class="top"><div><div class="muted small"><a href="/nomina?mes={{ym}}">Nómina</a></div><h1>{{ t.name }}</h1></div>
+  <div class="monthnav"><a class="btn sm" href="?mes={{prev}}">‹</a><span class="m">{{ month_label(ym) }}</span><a class="btn sm" href="?mes={{next}}">›</a></div></div>
+
+{% if reg %}
+<div class="card" style="margin-bottom:12px;border-color:#bfd8cc;background:#f6fbf8">
+  <b>✓ Esta quincena ya se registró</b> el {{ reg[0].strftime('%d/%m/%Y') }} ({{ reg[1] }} movimientos).
+  <a href="/movimientos?mes={{ym}}" class="small">Ver movimientos</a>
+  <form method="post" action="/nomina/lote/borrar" class="inline" onsubmit="return confirm('¿Deshacer el registro de esta quincena? Se borrarán sus {{ reg[1] }} movimientos.')">
+    <input type="hidden" name="batch" value="{{ reg[2] }}"><button class="btn sm ghost danger">Deshacer registro</button></form>
+</div>
+{% endif %}
+
 <form method="post" id="pf">
+<input type="hidden" name="mes" value="{{ ym }}">
 <div class="card" style="margin-bottom:10px">
-  <div class="row">
+  <div class="row wrap-m" style="align-items:end">
     <div class="field" style="margin:0"><label>Fecha</label><input type="date" name="date" value="{{ d }}"></div>
-    <div class="field" style="margin:0;flex:0 0 150px"><label>Tasa del día (RD$ por US$)</label><input name="rate" id="rate" value="{{ rate }}" inputmode="decimal"></div>
+    <div class="field" style="margin:0;flex:0 0 160px"><label>Tasa del día (RD$ por US$)</label><input name="rate" id="rate" value="{{ rate }}" inputmode="decimal"></div>
+    <div class="xs muted" id="savestate" style="margin:0 0 10px">{% if draft_info %}Avance guardado {{ draft_info.updated_at.strftime('%d/%m %H:%M') }} por {{ draft_info.updated_by }}{% else %}Los cambios se guardan solos mientras trabajas.{% endif %}</div>
   </div>
 </div>
 <div class="card" style="margin-bottom:14px;position:sticky;top:6px;z-index:5;padding:10px 16px">
@@ -21,25 +34,28 @@
     <div><div class="xs muted">Entra</div><div class="num small" id="tin" style="font-weight:650">0</div></div>
     <div><div class="xs muted">Se reparte</div><div class="num small" id="tout" style="font-weight:650">0</div></div>
     <div><div class="xs muted">Queda</div><div class="num" id="trest" style="font-weight:700">0</div></div>
+    <div><div class="xs muted">Hecho en el banco</div><div class="num" id="tdone" style="font-weight:700">0</div></div>
   </div>
 </div>
 <div class="card scroll">
-<table class="tight">
-  <thead><tr><th></th><th>Concepto</th><th>Destino</th><th>Categoría</th><th class="right">Monto RD$</th></tr></thead>
+<table class="tight payroll-tbl">
+  <colgroup><col style="width:44px"><col style="width:56px"><col style="width:38%"><col style="width:22%"><col style="width:170px"><col style="width:140px"></colgroup>
+  <thead><tr><th title="Incluir en esta quincena">Incluir</th><th title="Ya lo hice en la app del banco">Hecho</th><th>Concepto</th><th>Destino</th><th>Categoría</th><th class="right">Monto RD$</th></tr></thead>
   <tbody id="lines">
   {% for l in t.lines %}
   {% set cur = 'gasto' if l.kind == 'gasto' else ('e' ~ l.to_envelope_id if l.to_envelope_id else 'a' ~ l.to_account_id) %}
   <tr class="pl" data-kind="{{l.kind}}">
-    <td><input type="checkbox" name="inc_{{l.id}}" checked class="inc"></td>
-    <td><input name="desc_{{l.id}}" value="{{ l.description }}" style="min-width:200px">
+    <td class="center"><input type="checkbox" name="inc_{{l.id}}" checked class="inc"></td>
+    <td class="center"><input type="checkbox" name="done_{{l.id}}" class="done" title="Marcar cuando ya lo hiciste en el banco"></td>
+    <td><input name="desc_{{l.id}}" value="{{ l.description }}" class="concept">
       <div class="xs muted" style="margin-top:2px">{{ {'ingreso':'Ingreso','gasto':'Gasto','transferencia':'Transferencia','entrada':'Entra desde otra cuenta'}[l.kind] }}</div></td>
-    <td style="min-width:210px">
+    <td>
       {% if l.kind == 'ingreso' %}<span class="pos small">→ {{ t.account.name }}</span>
       {% elif l.kind == 'entrada' %}<span class="small">← {{ l.to_account.name if l.to_account }}{% if l.to_envelope %} · {{ l.to_envelope.name }}{% endif %}</span>
       {% else %}{{ dest_select(accounts, envelopes, cur, 'dest_' ~ l.id, exclude=t.account_id) }}{{ usd_box(l.id, l.rate or rate) }}{% endif %}
     </td>
-    <td style="min-width:170px">{{ cat_flat(cats_flat, l.category_id, 'cat_' ~ l.id, '—', 'class=cat') }}</td>
-    <td style="width:150px"><input class="amt right num" name="amt_{{l.id}}" value="{{ l.amount|plain }}" inputmode="decimal"></td>
+    <td>{{ cat_flat(cats_flat, l.category_id, 'cat_' ~ l.id, '—', 'class=cat') }}</td>
+    <td><input class="amt right num" name="amt_{{l.id}}" value="{{ l.amount|plain }}" inputmode="decimal"></td>
   </tr>
   {% endfor %}
   </tbody>
@@ -48,28 +64,38 @@
 <span class="xs muted" style="margin-left:8px">Para un gasto o pago extra de esta quincena. Marca “fija” si quieres que quede en la plantilla.</span>
 </div>
 <template id="newline">
-  <tr class="pl" data-kind="nueva">
-    <td><input type="checkbox" name="inc___K__" checked class="inc"></td>
-    <td><input name="desc___K__" placeholder="Concepto…" style="min-width:200px">
+  <tr class="pl" data-kind="nueva" data-key="__K__">
+    <td class="center"><input type="checkbox" name="inc___K__" checked class="inc"></td>
+    <td class="center"><input type="checkbox" name="done___K__" class="done"></td>
+    <td><input name="desc___K__" placeholder="Concepto…" class="concept">
       <label class="xs" style="font-weight:400;margin-top:4px"><input type="checkbox" name="keep___K__"> fija (guardar en la plantilla)</label></td>
-    <td style="min-width:210px">{{ dest_select(accounts, envelopes, 'gasto', 'dest___K__', exclude=t.account_id, with_income=True) }}{{ usd_box('__K__', rate) }}</td>
-    <td style="min-width:170px">{{ cat_flat(cats_flat, None, 'cat___K__', '—', 'class=cat') }}</td>
-    <td style="width:150px"><input class="amt right num" name="amt___K__" inputmode="decimal" placeholder="0.00"></td>
+    <td>{{ dest_select(accounts, envelopes, 'gasto', 'dest___K__', exclude=t.account_id, with_income=True) }}{{ usd_box('__K__', rate) }}</td>
+    <td>{{ cat_flat(cats_flat, None, 'cat___K__', '—', 'class=cat') }}</td>
+    <td><input class="amt right num" name="amt___K__" inputmode="decimal" placeholder="0.00"></td>
   </tr>
 </template>
 <div class="card" style="margin-top:14px">
   <label style="font-weight:400"><input type="checkbox" name="update_template" checked> Guardar estos montos, destinos, categorías y tasas en la plantilla para la próxima quincena</label>
-  <p class="xs muted" style="margin:8px 0 0">En los pagos a cuentas o tarjetas en dólares, el monto se descuenta en RD$ de la nómina y llega en US$ según la tasa de esa línea. Si sabes el monto exacto en US$ que se acreditó, escríbelo y la tasa se recalcula.</p>
-  <div style="margin-top:12px"><button class="btn primary">Registrar quincena</button> <a class="btn ghost" href="/nomina">Cancelar</a></div>
+  <p class="xs muted" style="margin:8px 0 0">Marca <b>Hecho</b> en cada concepto cuando lo hagas en la app del banco. Solo se puede registrar la quincena cuando todos los conceptos incluidos están hechos.
+    En los pagos a cuentas en dólares, el monto sale en RD$ y llega en US$ según la tasa de esa línea.</p>
+  {% if reg %}<label style="font-weight:400;margin-top:10px;color:var(--over)"><input type="checkbox" name="force" id="force"> Registrar otra vez de todas formas (ya existe un registro de esta quincena)</label>{% endif %}
+  <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button class="btn primary" id="regbtn">Registrar quincena</button>
+    <a class="btn ghost" href="/nomina?mes={{ym}}">Salir (el avance queda guardado)</a>
+    <span class="small muted" id="reghint"></span>
+  </div>
 </div>
 </form>
+{% if draft_info %}<form method="post" action="/nomina/{{t.id}}/borrador/borrar" style="margin-top:10px" onsubmit="return confirm('¿Descartar el avance y volver a los montos de la plantilla?')">
+  <input type="hidden" name="mes" value="{{ym}}"><button class="btn sm ghost danger">Descartar avance</button></form>{% endif %}
 {% endblock %}
 {% block scripts %}<script>
 const f = document.getElementById('pf');
+const DRAFT = {{ draft|safe }}, REG = {{ 'true' if reg else 'false' }};
 const num = s => parseFloat(String(s || '0').replace(/,/g, '')) || 0;
 function lineKind(r) {
   const d = r.querySelector('.dest');
-  if (!d) return r.dataset.kind;                   // ingreso / entrada
+  if (!d) return r.dataset.kind;
   return d.value === 'gasto' ? 'gasto' : (d.value === 'ingreso' ? 'ingreso' : 'transferencia');
 }
 function usdFrom(r) {
@@ -77,49 +103,94 @@ function usdFrom(r) {
   const v = num(r.querySelector('.amt').value), rt = num(r.querySelector('.lrate').value);
   u.value = rt ? fmtNum(v / rt) : '';
 }
-function setupRow(r) {
+function syncRow(r) {
   const d = r.querySelector('.dest'), box = r.querySelector('.usdbox');
-  const sync = () => {
-    if (d && box) { const opt = d.options[d.selectedIndex]; box.style.display = opt && opt.dataset.cur === 'USD' ? 'flex' : 'none'; }
-    usdFrom(r);
-  };
-  if (d) d.addEventListener('change', sync);
+  if (d && box) { const opt = d.options[d.selectedIndex]; box.style.display = opt && opt.dataset.cur === 'USD' ? 'flex' : 'none'; }
+}
+function setupRow(r) {
+  const d = r.querySelector('.dest');
+  if (d) d.addEventListener('change', () => { syncRow(r); usdFrom(r); });
   r.querySelector('.amt').addEventListener('input', () => usdFrom(r));
   const lr = r.querySelector('.lrate'); if (lr) lr.addEventListener('input', () => usdFrom(r));
   const u = r.querySelector('.usd');
   if (u) u.addEventListener('input', e => { const uv = num(e.target.value), v = num(r.querySelector('.amt').value); if (uv) lr.value = (v / uv).toFixed(4); });
-  sync();
+  syncRow(r);
 }
-document.querySelectorAll('.pl').forEach(setupRow);
+let nk = 0;
+function addLine(key) {
+  key = key || ('new' + nk); nk = Math.max(nk, parseInt(key.slice(3)) + 1);
+  const tb = document.getElementById('lines');
+  tb.insertAdjacentHTML('beforeend', document.getElementById('newline').innerHTML.replaceAll('__K__', key));
+  const r = tb.lastElementChild; setupRow(r); return r;
+}
+document.getElementById('addline').addEventListener('click', () => { const r = addLine(); r.querySelector('.concept').focus(); calc(); save(); });
 document.getElementById('rate').addEventListener('input', e => {
   document.querySelectorAll('.pl').forEach(r => { const lr = r.querySelector('.lrate'); if (lr) { lr.value = e.target.value; usdFrom(r); } });
 });
-let nk = 0;
-document.getElementById('addline').addEventListener('click', () => {
-  const html = document.getElementById('newline').innerHTML.replaceAll('__K__', 'new' + (nk++));
-  const tb = document.getElementById('lines'); tb.insertAdjacentHTML('beforeend', html);
-  const r = tb.lastElementChild; setupRow(r); r.querySelector('input[name^=desc_]').focus(); calc();
-});
+
+// --- avance guardado (lo que escribiste antes de registrar) ---
+function collect() {
+  const o = {}; for (const [k, v] of new FormData(f)) if (k !== 'force') o[k] = v;
+  o._new = [...document.querySelectorAll('.pl[data-key]')].map(r => r.dataset.key);
+  return o;
+}
+function restore(d) {
+  (d._new || []).forEach(k => addLine(k));
+  f.querySelectorAll('[name]').forEach(el => {
+    if (el.name === 'force' || el.name === 'mes') return;
+    if (el.type === 'checkbox') el.checked = !!d[el.name];
+    else if (el.name in d) el.value = d[el.name];
+  });
+  document.querySelectorAll('.pl').forEach(syncRow);
+}
+document.querySelectorAll('.pl').forEach(setupRow);
+if (DRAFT) restore(DRAFT); else document.querySelectorAll('.pl').forEach(usdFrom);
+
+let st, dirty = false;
+const stateEl = document.getElementById('savestate');
+function save(now) {
+  dirty = true; clearTimeout(st);
+  const go = () => {
+    dirty = false;
+    fetch(location.pathname.replace('/registrar', '/borrador') + '?mes={{ym}}', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(collect())})
+      .then(r => r.json()).then(j => stateEl.textContent = `Avance guardado ${j.at} por ${j.by}`)
+      .catch(() => stateEl.textContent = '⚠ No se pudo guardar el avance (¿sin conexión?)');
+  };
+  if (now) go(); else { stateEl.textContent = 'Guardando…'; st = setTimeout(go, 700); }
+}
+window.addEventListener('pagehide', () => { if (dirty) navigator.sendBeacon(location.pathname.replace('/registrar', '/borrador') + '?mes={{ym}}', JSON.stringify(collect())); });
+
 function calc() {
-  let i = 0, o = 0;
+  let i = 0, o = 0, need = 0, done = 0;
   document.querySelectorAll('.pl').forEach(r => {
-    const on = r.querySelector('.inc').checked, v = num(r.querySelector('.amt').value);
+    const on = r.querySelector('.inc').checked, v = num(r.querySelector('.amt').value), dn = r.querySelector('.done').checked;
     r.style.opacity = on ? 1 : .4;
+    r.classList.toggle('isdone', on && dn);
     if (!on) return;
+    if (v) { need++; if (dn) done++; }
     if (['ingreso', 'entrada'].includes(lineKind(r))) i += v; else o += v;
   });
   document.getElementById('tin').textContent = fmtNum(i);
   document.getElementById('tout').textContent = fmtNum(o);
   const rest = document.getElementById('trest'); rest.textContent = fmtNum(i - o);
   rest.className = 'num ' + (Math.abs(i - o) < 0.005 ? 'pos' : 'neg');
+  const td = document.getElementById('tdone'); td.textContent = `${done} de ${need}`; td.className = 'num ' + (done === need && need ? 'pos' : '');
+  const force = document.getElementById('force');
+  const blocked = done < need || (REG && !(force && force.checked));
+  document.getElementById('regbtn').disabled = blocked;
+  document.getElementById('reghint').textContent = REG && !(force && force.checked) ? 'Esta quincena ya está registrada.'
+    : (done < need ? `Faltan ${need - done} conceptos por marcar como hechos en el banco.` : '');
 }
-f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
+f.addEventListener('input', () => { calc(); save(); });
+f.addEventListener('change', e => { calc(); if (e.target.name !== 'force') save(); });
+calc();
 f.addEventListener('submit', e => {
   const sin = [];
   document.querySelectorAll('.pl').forEach(r => {
     if (!r.querySelector('.inc').checked || !num(r.querySelector('.amt').value)) return;
-    if (lineKind(r) === 'gasto' && !r.querySelector('.cat').value) sin.push(r.querySelector('input[name^=desc_]').value || 'línea nueva');
+    if (lineKind(r) === 'gasto' && !r.querySelector('.cat').value) sin.push(r.querySelector('.concept').value || 'línea nueva');
   });
-  if (sin.length && !confirm('Estos gastos no tienen categoría y no contarán en el presupuesto:\n\n• ' + sin.join('\n• ') + '\n\n¿Registrar así?')) e.preventDefault();
+  if (sin.length && !confirm('Estos gastos no tienen categoría y no contarán en el presupuesto:\n\n• ' + sin.join('\n• ') + '\n\n¿Registrar así?')) { e.preventDefault(); return; }
+  clearTimeout(st); dirty = false;
 });
 </script>{% endblock %}

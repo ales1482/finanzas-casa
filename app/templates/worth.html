@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="top">
+  <div><div class="muted small"><a href="javascript:history.back()">‹ Volver</a></div>
+    <h1>{{ b.title }} en {{ 'dólares' if moneda == 'USD' else 'pesos' }}</h1>
+    <div class="small muted">{{ 'Al cierre de ' ~ month_label(mes) if upto else 'Saldos de hoy' }}</div></div>
+  <div class="actions">
+    <div class="seg">{% for c, l in [('DOP','RD$'),('USD','US$')] %}<a href="?tipo={{tipo}}&moneda={{c}}&mes={{mes}}" style="padding:6px 14px;border-radius:9px;{{ 'background:#fff;box-shadow:var(--shadow)' if c == moneda }}">{{l}}</a>{% endfor %}</div>
+    <div class="seg">{% for k, l in [('net','Patrimonio'),('savings','Ahorros'),('liquid','Liquidez')] %}<a href="?tipo={{k}}&moneda={{moneda}}&mes={{mes}}" style="padding:6px 12px;border-radius:9px;{{ 'background:#fff;box-shadow:var(--shadow)' if k == tipo }}">{{l}}</a>{% endfor %}</div>
+  </div>
+</div>
+<div class="card kpi" style="margin-bottom:16px;max-width:420px"><div class="label">Total</div>
+  <div class="value num {{ 'neg' if b.total < 0 }}">{{ b.total|money(moneda) }}</div></div>
+{% for g in b.groups %}
+<div class="card" style="margin-bottom:14px">
+  <div class="top" style="margin-bottom:4px"><h2 style="margin:0">{{ g.label }}</h2><b class="num {{ 'neg' if g.total < 0 }}">{{ g.total|money(moneda) }}</b></div>
+  <div class="list">
+  {% for i in g.accs %}
+    <a class="item" href="/cuentas/{{ i.a.id }}"><div class="main"><div class="title">{{ i.a.name }}</div>
+      {% if i.envs %}<div class="sub">{% for e, v in i.envs %}{{ e.name }} {{ v|money(moneda) }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</div>
+      <div class="num {{ 'neg' if i.v < 0 }}">{{ i.v|money(moneda) }}</div></a>
+  {% endfor %}
+  </div>
+</div>
+{% else %}<div class="card muted">No hay cuentas de este tipo en {{ moneda }}.</div>{% endfor %}
+{% if b.payroll %}
+<p class="small muted">No se incluyen las cuentas de nómina porque son de reparto:
+  {% for a, v in b.payroll %}{{ a.name }} {{ v|money(moneda) }}{{ ', ' if not loop.last }}{% endfor %}.
+  {% if b.payroll|map(attribute=1)|sum != 0 %}<b>Hay dinero sin repartir.</b>{% endif %}</p>
+{% endif %}
+{% if tipo == 'net' %}<p class="xs muted">Patrimonio neto = cuentas + ahorros − deuda de tarjetas.</p>{% endif %}
+{% endblock %}

@@ -9,7 +9,7 @@ from sqlalchemy import select, func, or_, delete
 from sqlalchemy.orm import Session
 
 from .db import (SessionLocal, init_db, DATA_DIR, DB_PATH, User, Account, Envelope, CategoryGroup, Category,
-                 BudgetAmount, Transaction, Rule, ImportProfile, PayrollTemplate, PayrollLine)
+                 BudgetAmount, Transaction, Rule, ImportProfile, PayrollTemplate, PayrollLine, PayrollDraft)
 from . import logic as L
 from .seed import load_seed
 
@@ -184,7 +184,8 @@ def home(request: Request, db: Session = Depends(get_db)):
         sections.append({"label": KIND_LABEL[kind], "kind": kind, "accounts": accs, "totals": tot})
     net = {"DOP": 0, "USD": 0}
     for a in accounts:
-        net[a.currency] = net.get(a.currency, 0) + bal.get(a.id, 0)
+        if a.kind != "nomina":  # la nómina es de reparto: no es patrimonio
+            net[a.currency] = net.get(a.currency, 0) + bal.get(a.id, 0)
     ym = request.query_params.get("mes") or L.current_month()
     bv = L.budget_view(db, ym)
     avg_groups, avg_n = L.average_by_group(db, ym)
@@ -212,6 +213,13 @@ def dashboard(request: Request, db: Session = Depends(get_db), mes: str = ""):
     d = L.dashboard_data(db, ym)
     return render(request, "dashboard.html", d=d, data_json=json.dumps(
         {"nw": d["nw"], "by_group": d["by_group"], "progress": d["progress"], "trend": d["trend"]}))
+
+
+@app.get("/patrimonio", response_class=HTMLResponse)
+def worth_page(request: Request, db: Session = Depends(get_db), tipo: str = "net", moneda: str = "DOP", mes: str = ""):
+    upto = L.month_bounds(mes)[1] if mes and mes < L.current_month() else None
+    b = L.worth_breakdown(db, tipo, moneda, upto)
+    return render(request, "worth.html", b=b, tipo=tipo, moneda=moneda, mes=mes, upto=upto)
 
 
 # ---------------- movimientos ----------------
@@ -776,7 +784,55 @@ def payroll_page(request: Request, db: Session = Depends(get_db)):
                          .order_by(func.min(Transaction.date).desc()).limit(12)).all()
     names = {str(t.id): t.name for t in templates}
     batches = [(b[0], b[1], b[2], names.get(b[0].split("-")[1], "Quincena")) for b in batches]
-    return render(request, "payroll.html", templates=templates, batches=batches)
+    ym = request.query_params.get("mes") or L.current_month()
+    status = {t.id: payroll_status(db, t, ym) for t in templates}
+    return render(request, "payroll.html", templates=templates, batches=batches, ym=ym, status=status,
+                  prev=L.shift_month(ym, -1), next=L.shift_month(ym, 1))
+
+
+def registered_batch(db, pid: int, ym: str):
+    """Si la quincena de ese mes ya se registró: (fecha, cantidad de movimientos, lote)."""
+    return db.execute(select(func.min(Transaction.date), func.count(Transaction.id), Transaction.batch)
+                      .where(Transaction.batch.like(f"nom-{pid}-{ym}-%")).group_by(Transaction.batch)).first()
+
+
+def get_draft(db, pid: int, ym: str):
+    return db.scalar(select(PayrollDraft).where(PayrollDraft.template_id == pid, PayrollDraft.month == ym))
+
+
+def payroll_status(db, t, ym):
+    reg = registered_batch(db, t.id, ym)
+    if reg:
+        return {"state": "registrada", "date": reg[0], "n": reg[1]}
+    dr = get_draft(db, t.id, ym)
+    if dr:
+        data = json.loads(dr.data or "{}")
+        inc = [k[4:] for k in data if k.startswith("inc_")]
+        done = [k for k in inc if data.get(f"done_{k}")]
+        return {"state": "en progreso", "done": len(done), "total": len(inc), "by": dr.updated_by, "at": dr.updated_at}
+    return {"state": "pendiente"}
+
+
+@app.post("/nomina/{pid}/borrador")
+async def payroll_draft_save(request: Request, pid: int, db: Session = Depends(get_db), mes: str = ""):
+    data = await request.json()
+    dr = get_draft(db, pid, mes)
+    if not dr:
+        dr = PayrollDraft(template_id=pid, month=mes); db.add(dr)
+    dr.data = json.dumps(data)
+    dr.updated_by = request.session["user"]["name"]
+    dr.updated_at = datetime.now()
+    db.commit()
+    return JSONResponse({"ok": True, "at": dr.updated_at.strftime("%H:%M"), "by": dr.updated_by})
+
+
+@app.post("/nomina/{pid}/borrador/borrar")
+def payroll_draft_delete(request: Request, pid: int, db: Session = Depends(get_db), mes: str = Form(...)):
+    dr = get_draft(db, pid, mes)
+    if dr:
+        db.delete(dr); db.commit()
+    flash(request, "Se descartó el avance; la quincena vuelve a los montos de la plantilla.")
+    return go(f"/nomina/{pid}/registrar?mes={mes}")
 
 
 def _line_dest_currency(line):
@@ -789,7 +845,11 @@ def payroll_register_form(request: Request, pid: int, db: Session = Depends(get_
     ym = mes or L.current_month()
     s, e = L.month_bounds(ym)
     d = e if t.day == 0 else s.replace(day=min(t.day, e.day))
-    return render(request, "payroll_register.html", t=t, d=d, ym=ym, rate=L.usd_rate(db), **catalogs(db))
+    dr = get_draft(db, pid, ym)
+    reg = registered_batch(db, pid, ym)
+    return render(request, "payroll_register.html", t=t, d=d, ym=ym, rate=L.usd_rate(db), reg=reg,
+                  draft=(dr.data or "null").replace("</", "<\\/") if dr else "null", draft_info=dr, prev=L.shift_month(ym, -1), next=L.shift_month(ym, 1),
+                  **catalogs(db))
 
 
 def parse_dest(db, v: str):
@@ -808,8 +868,21 @@ async def payroll_register(request: Request, pid: int, db: Session = Depends(get
     t = db.get(PayrollTemplate, pid)
     f = await request.form(max_fields=100000)
     d = date.fromisoformat(f["date"])
+    ym = f.get("mes") or d.strftime("%Y-%m")
+    back = f"/nomina/{pid}/registrar?mes={ym}"
+    if registered_batch(db, pid, ym) and not f.get("force"):
+        flash(request, "Esta quincena ya está registrada. Marca «Registrar otra vez» si de verdad quieres repetirla.")
+        return go(back)
+    # cada concepto incluido debe estar marcado como hecho en el banco
+    pend = []
+    for k in [k[4:] for k in f.keys() if k.startswith("inc_")]:
+        if abs(L.to_cents(f.get(f"amt_{k}"))) and not f.get(f"done_{k}"):
+            pend.append(f.get(f"desc_{k}") or "línea")
+    if pend:
+        flash(request, "Falta marcar como hecho en el banco: " + ", ".join(pend[:6]) + ("…" if len(pend) > 6 else ""))
+        return go(back)
     rate = float((f.get("rate") or "").replace(",", "") or L.usd_rate(db))
-    batch = f"nom-{pid}-{d.isoformat()}-{uuid.uuid4().hex[:4]}"
+    batch = f"nom-{pid}-{ym}-{d.strftime('%d')}-{uuid.uuid4().hex[:4]}"
     who = request.session["user"]["name"]
     save = bool(f.get("update_template"))
     n = 0
@@ -877,9 +950,12 @@ async def payroll_register(request: Request, pid: int, db: Session = Depends(get
             order += 10
             db.add(PayrollLine(template_id=t.id, sort=order, kind=kind, description=desc, amount=amt,
                                category_id=cat_id, to_account_id=acc_id, to_envelope_id=env_id, rate=used_rate))
+    dr = get_draft(db, pid, ym)
+    if dr:
+        db.delete(dr)
     db.commit()
     flash(request, f"Quincena registrada: {n} movimientos.")
-    return go("/nomina")
+    return go(f"/nomina?mes={ym}")
 
 
 @app.post("/nomina/lote/borrar")

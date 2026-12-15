@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="top"><div><h1>Nómina</h1><div class="muted small">Cada quincena: elige la plantilla, ajusta los montos y se generan todos los movimientos.</div></div>
-  <a class="btn" href="/nomina/0/editar">+ Plantilla</a></div>
+  <div class="actions"><div class="monthnav"><a class="btn sm" href="?mes={{prev}}">‹</a><span class="m">{{ month_label(ym) }}</span><a class="btn sm" href="?mes={{next}}">›</a></div>
+  <a class="btn" href="/nomina/0/editar">+ Plantilla</a></div></div>
 <div class="grid g2" style="margin-bottom:16px">
 {% for t in templates %}
   <div class="card">
@@ -12,7 +13,17 @@
     <div class="small muted">{{ t.account.name }} · día {{ 'último' if t.day == 0 else t.day }} · {{ t.lines|length }} líneas</div>
     <div class="small" style="margin:8px 0 12px">Entra <b class="num">{{ (inc+ent)|money }}</b> · se reparte <b class="num">{{ out|money }}</b>
       {% if inc + ent - out != 0 %}<span class="pill warn">queda {{ (inc+ent-out)|money }}</span>{% endif %}</div>
-    <a class="btn primary" href="/nomina/{{t.id}}/registrar">Registrar quincena</a>
+    {% set st = status[t.id] %}
+    {% if st.state == 'registrada' %}
+      <div class="flash" style="margin:0 0 10px">✓ Registrada el {{ st.date.strftime('%d/%m/%Y') }} · {{ st.n }} movimientos</div>
+      <a class="btn" href="/nomina/{{t.id}}/registrar?mes={{ym}}">Ver quincena</a>
+    {% elif st.state == 'en progreso' %}
+      <div class="flash" style="margin:0 0 10px;background:#fef3c7;color:#92400e">En progreso · {{ st.done }} de {{ st.total }} conceptos hechos en el banco · {{ st.by }} {{ st.at.strftime('%d/%m %H:%M') }}</div>
+      <a class="btn primary" href="/nomina/{{t.id}}/registrar?mes={{ym}}">Continuar quincena</a>
+    {% else %}
+      <div class="small muted" style="margin-bottom:10px">Pendiente en {{ month_label(ym) }}</div>
+      <a class="btn primary" href="/nomina/{{t.id}}/registrar?mes={{ym}}">Empezar quincena</a>
+    {% endif %}
   </div>
 {% else %}<div class="card muted">No hay plantillas todavía.</div>{% endfor %}
 </div>

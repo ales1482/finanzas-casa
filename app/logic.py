@@ -484,10 +484,13 @@ def balances_by_kind(db, upto: date):
     res = defaultdict(lambda: {"DOP": 0, "USD": 0})
     for a in db.scalars(select(Account).where(Account.archived.is_(False))):
         v = bal.get(a.id, 0)
+        if a.kind == "nomina":  # cuenta de reparto: no cuenta como dinero propio
+            res["payroll"][a.currency] += v
+            continue
         res["net"][a.currency] += v
         if a.kind == "ahorro":
             res["savings"][a.currency] += v
-        if a.kind in ("corriente", "nomina"):
+        if a.kind == "corriente":
             res["liquid"][a.currency] += v
         if a.kind == "tarjeta":
             res["cards"][a.currency] += v
@@ -588,3 +591,27 @@ def read_bulk_workbook(data: bytes) -> list[dict]:
                         "account": str(get("account") or "").strip(), "category": str(get("category") or "").strip(),
                         "notes": str(get("notes") or "").strip()})
     return out
+
+
+WORTH_KINDS = {"net": ("corriente", "ahorro", "tarjeta"), "savings": ("ahorro",), "liquid": ("corriente",)}
+WORTH_TITLE = {"net": "Patrimonio neto", "savings": "Ahorros e inversiones", "liquid": "Liquidez"}
+
+
+def worth_breakdown(db, tipo: str, currency: str, upto: date | None = None):
+    """Cuentas que forman un saldo (patrimonio, ahorros o liquidez), agrupadas por tipo."""
+    kinds = WORTH_KINDS.get(tipo, WORTH_KINDS["net"])
+    bal, ebal = account_balances(db, upto), envelope_balances(db, upto)
+    groups, total = [], 0
+    labels = {"corriente": "Cuentas", "ahorro": "Ahorros e inversiones", "tarjeta": "Tarjetas de crédito (deuda)"}
+    for k in kinds:
+        accs = [a for a in db.scalars(select(Account).where(Account.archived.is_(False), Account.kind == k,
+                                                            Account.currency == currency).order_by(Account.sort))]
+        if not accs:
+            continue
+        items = [{"a": a, "v": bal.get(a.id, 0), "envs": [(e, ebal.get(e.id, 0)) for e in a.envelopes]} for a in accs]
+        sub = sum(i["v"] for i in items)
+        total += sub
+        groups.append({"label": labels[k], "accs": items, "total": sub})
+    payroll = [(a, bal.get(a.id, 0)) for a in db.scalars(select(Account).where(
+        Account.archived.is_(False), Account.kind == "nomina", Account.currency == currency))]
+    return {"groups": groups, "total": total, "payroll": payroll, "title": WORTH_TITLE.get(tipo, "Patrimonio neto")}

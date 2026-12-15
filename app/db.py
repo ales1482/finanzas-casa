@@ -185,6 +185,17 @@ class PayrollLine(Base):
     to_envelope: Mapped[Envelope | None] = relationship(foreign_keys=[to_envelope_id])
 
 
+class PayrollDraft(Base):
+    """Avance de una quincena antes de registrarla (montos, marcas de 'hecho en el banco'…)."""
+    __tablename__ = "payroll_drafts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    template_id: Mapped[int] = mapped_column(ForeignKey("payroll_templates.id", ondelete="CASCADE"))
+    month: Mapped[str] = mapped_column(String(7))
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    updated_by: Mapped[str] = mapped_column(String(80), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
 def init_db():
     Base.metadata.create_all(engine)
     # migración simple: agrega columnas nuevas a tablas existentes al actualizar la app
