@@ -29,7 +29,7 @@ app = FastAPI(title="Finanzas de la Casa")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE, "static")), name="static")
 T = Jinja2Templates(directory=os.path.join(BASE, "templates"))
 T.env.filters["money"] = L.money
-T.env.filters["plain"] = L.plain
+T.env.filters["plain"] = L.num_input
 T.env.globals["month_label"] = L.month_label
 T.env.globals["MESES"] = L.MESES
 

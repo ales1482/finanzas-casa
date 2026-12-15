@@ -23,3 +23,14 @@ function txForm(ENV, CUR) {
   upd();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// Formato de montos: 50,000.00
+function fmtNum(v) { return Number(v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+document.addEventListener('focusout', e => {
+  const el = e.target;
+  if (el.tagName !== 'INPUT' || el.getAttribute('inputmode') !== 'decimal') return;
+  if (/rate/.test(el.name || '') || el.id === 'rate' || el.classList.contains('lrate')) return;  // las tasas no
+  const raw = el.value.trim(); if (!raw) return;
+  const n = parseFloat(raw.replace(/,/g, ''));
+  if (!isNaN(n)) { el.value = fmtNum(n); el.dispatchEvent(new Event('input', {bubbles: true})); }
+});

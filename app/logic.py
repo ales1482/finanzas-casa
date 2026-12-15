@@ -44,6 +44,11 @@ def money(cents, currency="DOP", sign=False, symbol=True) -> str:
     return f"{'+' if sign and cents > 0 else ''}{pre}{txt}"
 
 
+def num_input(cents) -> str:
+    """Valor para casillas de monto: 50,000.00"""
+    return f"{(cents or 0) / 100:,.2f}"
+
+
 def plain(cents) -> str:
     return f"{(cents or 0) / 100:.2f}"
 
