@@ -807,9 +807,22 @@ def payroll_status(db, t, ym):
     dr = get_draft(db, t.id, ym)
     if dr:
         data = json.loads(dr.data or "{}")
-        inc = [k[4:] for k in data if k.startswith("inc_")]
+        lines = {str(l.id): l for l in t.lines}
+        inc = [k[4:] for k in data if k.startswith("inc_") and L.to_cents(data.get(f"amt_{k[4:]}"))]
         done = [k for k in inc if data.get(f"done_{k}")]
-        return {"state": "en progreso", "done": len(done), "total": len(inc), "by": dr.updated_by, "at": dr.updated_at}
+        tin = tout = 0
+        for k in inc:
+            amt = abs(L.to_cents(data.get(f"amt_{k}")))
+            line = lines.get(k)
+            kind = line.kind if line else "gasto"
+            if (line is None or kind in ("gasto", "transferencia")) and data.get(f"dest_{k}"):
+                kind = "ingreso" if data[f"dest_{k}"] == "ingreso" else "gasto"
+            if kind in ("ingreso", "entrada"):
+                tin += amt
+            else:
+                tout += amt
+        return {"state": "en progreso", "done": len(done), "total": len(inc), "by": dr.updated_by, "at": dr.updated_at,
+                "tin": tin, "tout": tout}
     return {"state": "pendiente"}
 
 

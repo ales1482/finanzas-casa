@@ -7,13 +7,16 @@
 {% for t in templates %}
   <div class="card">
     <div class="top" style="margin-bottom:6px"><h2 style="margin:0">{{ t.name }}</h2><a class="small muted" href="/nomina/{{t.id}}/editar">Editar plantilla</a></div>
-    {% set inc = t.lines|selectattr('kind','equalto','ingreso')|map(attribute='amount')|sum %}
-    {% set ent = t.lines|selectattr('kind','equalto','entrada')|map(attribute='amount')|sum %}
-    {% set out = t.lines|rejectattr('kind','in',['ingreso','entrada'])|map(attribute='amount')|sum %}
-    <div class="small muted">{{ t.account.name }} · día {{ 'último' if t.day == 0 else t.day }} · {{ t.lines|length }} líneas</div>
-    <div class="small" style="margin:8px 0 12px">Entra <b class="num">{{ (inc+ent)|money }}</b> · se reparte <b class="num">{{ out|money }}</b>
-      {% if inc + ent - out != 0 %}<span class="pill warn">queda {{ (inc+ent-out)|money }}</span>{% endif %}</div>
     {% set st = status[t.id] %}
+    {% if st.state == 'en progreso' %}{% set tin, tout, src = st.tin, st.tout, 'según el avance de esta quincena' %}
+    {% else %}
+      {% set tin = (t.lines|selectattr('kind','equalto','ingreso')|map(attribute='amount')|sum) + (t.lines|selectattr('kind','equalto','entrada')|map(attribute='amount')|sum) %}
+      {% set tout = t.lines|rejectattr('kind','in',['ingreso','entrada'])|map(attribute='amount')|sum %}{% set src = 'según la plantilla' %}
+    {% endif %}
+    <div class="small muted">{{ t.account.name }} · día {{ 'último' if t.day == 0 else t.day }} · {{ t.lines|length }} líneas</div>
+    {% if st.state != 'registrada' %}<div class="small" style="margin:8px 0 12px">Entra <b class="num">{{ tin|money }}</b> · se reparte <b class="num">{{ tout|money }}</b>
+      {% if tin - tout != 0 %}<span class="pill warn">queda {{ (tin-tout)|money }}</span>{% else %}<span class="pill" style="background:var(--accent-soft);color:var(--accent)">todo repartido</span>{% endif %}
+      <div class="xs muted">{{ src }}</div></div>{% else %}<div style="height:10px"></div>{% endif %}
     {% if st.state == 'registrada' %}
       <div class="flash" style="margin:0 0 10px">✓ Registrada el {{ st.date.strftime('%d/%m/%Y') }} · {{ st.n }} movimientos</div>
       <a class="btn" href="/nomina/{{t.id}}/registrar?mes={{ym}}">Ver quincena</a>
