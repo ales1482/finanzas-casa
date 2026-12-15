@@ -17,6 +17,21 @@ BASE = os.path.dirname(__file__)
 init_db()
 
 
+def _titlecase_templates():
+    db = SessionLocal()
+    try:
+        for line in db.scalars(select(PayrollLine)):
+            nt = L.smart_title(line.description)
+            if nt != line.description:
+                line.description = nt
+        db.commit()
+    finally:
+        db.close()
+
+
+_titlecase_templates()
+
+
 def _secret():
     p = os.path.join(DATA_DIR, ".secret")
     if not os.path.exists(p):
@@ -861,6 +876,7 @@ def payroll_register_form(request: Request, pid: int, db: Session = Depends(get_
     dr = get_draft(db, pid, ym)
     reg = registered_batch(db, pid, ym)
     return render(request, "payroll_register.html", t=t, d=d, ym=ym, rate=L.usd_rate(db), reg=reg,
+                  bal=L.account_balances(db),
                   draft=(dr.data or "null").replace("</", "<\\/") if dr else "null", draft_info=dr, prev=L.shift_month(ym, -1), next=L.shift_month(ym, 1),
                   **catalogs(db))
 

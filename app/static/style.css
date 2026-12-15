@@ -148,3 +148,10 @@ a.card{display:block;color:inherit} a.card:hover{border-color:#cfd9d3}
 .payroll-tbl input[type=checkbox]{width:18px;height:18px}
 .payroll-tbl tr.isdone td{background:#f3f9f5}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+
+.payroll-tbl .usdbox{display:flex;gap:5px;align-items:center;flex-wrap:nowrap;margin-top:6px}
+.payroll-tbl .usdbox input{padding:4px 6px;min-width:0}
+.payroll-tbl .usdbox .lrate{width:68px;flex:none}
+.payroll-tbl .usdbox .usd{flex:1;font-weight:600;max-width:110px}
+.payroll-tbl .cardbal{margin-top:5px;color:var(--muted)}
+.payroll-tbl .amt{padding-left:6px;padding-right:8px}

@@ -56,7 +56,7 @@
 </select>
 {% endmacro %}
 
-{% macro dest_select(accounts, envelopes, current, name, exclude=None, with_income=False) %}
+{% macro dest_select(accounts, envelopes, current, name, exclude=None, with_income=False, balances=None) %}
 <select name="{{name}}" class="dest">
   <option value="gasto" data-cur="DOP" {{ 'selected' if current == 'gasto' }}>Gasto directo</option>
   {% if with_income %}<option value="ingreso" data-cur="DOP" {{ 'selected' if current == 'ingreso' }}>Ingreso a la nómina</option>{% endif %}
@@ -65,7 +65,7 @@
     {% if a.envelopes %}
       {% for e in a.envelopes %}<option value="e{{e.id}}" data-cur="{{a.currency}}" {{ 'selected' if current == 'e' ~ e.id }}>{{ a.name }} · {{ e.name }}</option>{% endfor %}
     {% else %}
-      <option value="a{{a.id}}" data-cur="{{a.currency}}" {{ 'selected' if current == 'a' ~ a.id }}>{{ a.name }}{% if a.currency != 'DOP' %} (US$){% endif %}</option>
+      <option value="a{{a.id}}" data-cur="{{a.currency}}" data-kind="{{a.kind}}" data-bal="{{ balances.get(a.id, 0) if balances else '' }}" {{ 'selected' if current == 'a' ~ a.id }}>{{ a.name }}{% if a.currency != 'DOP' %} (US$){% endif %}</option>
     {% endif %}
   {% endfor %}
   </optgroup>

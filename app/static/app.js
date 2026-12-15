@@ -80,3 +80,19 @@ function ruleAuto(descEl, catEl, rules, hintEl, locked, hist) {
     if (hintEl) hintEl.textContent = pick ? `Categoría elegida por ${pick.how} «${pick.m.r.kw}». Puedes cambiarla.` : base;
   });
 }
+
+// 'PAGO TC AMERICAN EXPRESS' -> 'Pago TC American Express' (igual que en el servidor)
+const KEEP_UP = new Set(['TC','USD','DOP','RD$','US$','AR','CR','DR','GESOP','TV','CCN','BHD','APAP','ATM','ID']);
+const SMALLW = new Set(['de','del','la','las','el','los','y','a','en','por','para','con']);
+function smartTitle(s) {
+  if (!s || s !== s.toUpperCase() || !/[A-ZÁÉÍÓÚÑ]/.test(s)) return s;
+  return s.split(' ').map((w, i) => {
+    const core = w.replace(/[^\wÁÉÍÓÚÑÜ$]/g, '');
+    if (KEEP_UP.has(core.toUpperCase()) || (/\d/.test(core) && !/^\d+(ERA|DA|RA|DO|TO|VO|NO)\.?$/.test(core))) return w;
+    const low = w.toLowerCase();
+    if (/^\d+(ERA|DA|RA|DO|TO|VO|NO)$/.test(core.toUpperCase())) return low;
+    if (i && SMALLW.has(core.toLowerCase())) return low;
+    const m = low.search(/[a-záéíóúñü]/);
+    return m < 0 ? low : low.slice(0, m) + low[m].toUpperCase() + low.slice(m + 1);
+  }).join(' ');
+}

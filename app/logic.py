@@ -615,3 +615,27 @@ def worth_breakdown(db, tipo: str, currency: str, upto: date | None = None):
     payroll = [(a, bal.get(a.id, 0)) for a in db.scalars(select(Account).where(
         Account.archived.is_(False), Account.kind == "nomina", Account.currency == currency))]
     return {"groups": groups, "total": total, "payroll": payroll, "title": WORTH_TITLE.get(tipo, "Patrimonio neto")}
+
+
+KEEP_UPPER = {"TC", "USD", "DOP", "RD$", "US$", "AR", "CR", "DR", "GESOP", "TV", "CCN", "BHD", "APAP", "ATM", "ID"}
+SMALL = {"de", "del", "la", "las", "el", "los", "y", "a", "en", "por", "para", "con"}
+
+
+def smart_title(s: str) -> str:
+    """'PAGO TC AMERICAN EXPRESS - USD' -> 'Pago TC American Express - USD'"""
+    if not s or s != s.upper() or not re.search(r"[A-ZÁÉÍÓÚÑ]", s):
+        return s
+    out = []
+    for i, w in enumerate(s.split(" ")):
+        core = re.sub(r"[^\wÁÉÍÓÚÑÜ$]", "", w)
+        if core.upper() in KEEP_UPPER or re.search(r"\d", core) and not re.match(r"^\d+(ERA|DA|RA|DO|TO|VO|NO)\.?$", core):
+            out.append(w)
+        elif re.match(r"^\d+(ERA|DA|RA|DO|TO|VO|NO)$", core.upper()):
+            out.append(w.lower())  # 1ERA. -> 1era.
+        elif i and core.lower() in SMALL:
+            out.append(w.lower())
+        else:
+            low = w.lower()
+            m = re.search(r"[a-záéíóúñü]", low)
+            out.append(low[:m.start()] + low[m.start()].upper() + low[m.start() + 1:] if m else low)
+    return " ".join(out)
