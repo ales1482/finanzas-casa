@@ -8,10 +8,12 @@
 {% if uncategorized %}<a href="/movimientos?mes=todos&sin_categoria=1" class="flash" style="display:block;background:#fef3c7;color:#92400e">Tienes {{ uncategorized }} movimientos sin categoría → revisarlos</a>{% endif %}
 
 <div class="grid g3" style="margin-bottom:16px">
-  <div class="card kpi"><div class="label">Patrimonio neto (en RD$)</div><div class="value num">{{ net|money }}</div></div>
+  <div class="card kpi"><div class="label">Patrimonio neto en pesos</div><div class="value num {{ 'neg' if net.DOP < 0 }}">{{ net.DOP|money('DOP') }}</div>
+    <div class="xs muted" style="margin-top:4px">Cuentas y tarjetas en RD$</div></div>
+  <div class="card kpi"><div class="label">Patrimonio neto en dólares</div><div class="value num {{ 'neg' if net.USD < 0 }}">{{ net.USD|money('USD') }}</div>
+    <div class="xs muted" style="margin-top:4px">Cuentas y tarjetas en US$</div></div>
   <div class="card kpi"><div class="label">Gastado en {{ month_label(ym) }}</div><div class="value num">{{ bv.actual|money }}</div>
-    <div class="xs muted" style="margin:6px 0 4px">de {{ bv.planned|money }} presupuestado</div>{{ bar(bv.pct) }}</div>
-  <div class="card kpi"><div class="label">Disponible del presupuesto</div><div class="value num {{ 'neg' if bv.diff < 0 }}">{{ bv.diff|money }}</div></div>
+    <div class="xs muted" style="margin:6px 0 4px">de {{ bv.planned|money }} · {{ 'quedan' if bv.diff >= 0 else 'excedido' }} {{ bv.diff|abs|money }}</div>{{ bar(bv.pct) }}</div>
 </div>
 
 <div class="grid g2">
@@ -34,13 +36,14 @@
   </div>
   <div class="stack">
     <div class="card">
-      <div class="top" style="margin-bottom:4px"><h2 style="margin:0">Presupuesto · {{ month_label(ym) }}</h2><a class="small muted" href="/presupuesto?mes={{ym}}">Ver todo →</a></div>
+      <div class="top" style="margin-bottom:4px"><div><h2 style="margin:0">Gasto promedio mensual</h2>
+        <div class="xs muted">Promedio de {{ avg_n }} {{ 'mes' if avg_n == 1 else 'meses' }} vs presupuesto mensual</div></div><a class="small muted" href="/presupuesto?mes={{ym}}">Ver todo →</a></div>
       <table class="tight">
-        {% for g in bv.groups if g.planned or g.actual %}
+        {% for g in avg_groups %}
         <tr><td><span class="dot" style="background:{{g.group.color}}"></span>{{ g.group.name }}</td>
-          <td style="width:35%">{{ bar(g.pct) }}</td>
-          <td class="right num small">{{ g.actual|money(symbol=False) }}<span class="muted"> / {{ g.planned|money(symbol=False) }}</span></td></tr>
-        {% endfor %}
+          <td style="width:30%">{{ bar(g.pct) }}</td>
+          <td class="right num small">{{ g.avg|money(symbol=False) }}<span class="muted"> / {{ g.planned|money(symbol=False) }}</span></td></tr>
+        {% else %}<tr><td class="muted small">Sin datos todavía.</td></tr>{% endfor %}
       </table>
     </div>
     <div class="card">

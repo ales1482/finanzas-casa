@@ -34,3 +34,18 @@ document.addEventListener('focusout', e => {
   const n = parseFloat(raw.replace(/,/g, ''));
   if (!isNaN(n)) { el.value = fmtNum(n); el.dispatchEvent(new Event('input', {bubbles: true})); }
 });
+
+// Reglas en vivo: al escribir la descripción se elige la categoría
+function normTxt(s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
+function ruleFor(rules, desc) { const d = normTxt(desc); return rules.find(r => r.k && d.includes(r.k)); }
+function ruleAuto(descEl, catEl, rules, hintEl, locked) {
+  if (!descEl || !catEl) return;
+  let manual = locked;
+  catEl.addEventListener('change', () => { manual = !!catEl.value; });
+  descEl.addEventListener('input', () => {
+    if (manual) return;
+    const r = ruleFor(rules, descEl.value);
+    catEl.value = r ? r.c : '';
+    if (hintEl) hintEl.textContent = r ? `Categoría elegida por la regla «${r.kw}». Puedes cambiarla.` : 'Se elige sola según las reglas al escribir la descripción.';
+  });
+}

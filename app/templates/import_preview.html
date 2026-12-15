@@ -2,7 +2,7 @@
 {% from "_macros.html" import cat_select %}
 {% block content %}
 <div class="top"><div><h1>Vista previa</h1><div class="muted small">{{ items|length }} movimientos para {{ acc.name }} · {{ items|selectattr('dup')|list|length }} parecen duplicados (desmarcados)</div></div></div>
-<form method="post" action="/importar/confirmar">
+<form method="post" action="/importar/confirmar" id="impf">
   <input type="hidden" name="token" value="{{token}}"><input type="hidden" name="account_id" value="{{acc.id}}">
   {% if acc.envelopes %}<div class="card" style="margin-bottom:12px;max-width:420px"><label>Sobre para estos movimientos</label>
     <select name="envelope_id"><option value="">Sin sobre</option>{% for e in acc.envelopes %}<option value="{{e.id}}">{{e.name}}</option>{% endfor %}</select></div>{% endif %}
@@ -27,3 +27,10 @@
   <div style="margin-top:14px"><button class="btn primary">Importar seleccionados</button> <a class="btn ghost" href="/importar">Cancelar</a></div>
 </form>
 {% endblock %}
+{% block scripts %}<script>
+document.getElementById('impf').addEventListener('submit', e => {
+  let n = 0;
+  document.querySelectorAll('.inc').forEach(c => { if (c.checked && !c.closest('tr').querySelector('select').value) n++; });
+  if (n && !confirm(n + ' movimientos seleccionados no tienen categoría. ¿Importarlos así? (Puedes categorizarlos después.)')) e.preventDefault();
+});
+</script>{% endblock %}

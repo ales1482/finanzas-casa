@@ -48,3 +48,26 @@
   {% for a in accounts %}<option value="{{a.id}}" {{ 'selected' if a.id == selected }}>{{ a.name }}{% if a.currency != 'DOP' %} ({{a.currency}}){% endif %}</option>{% endfor %}
 </select>
 {% endmacro %}
+
+{% macro cat_flat(cats, selected=None, name='category_id', empty='Sin categoría', attrs='') %}
+<select name="{{name}}" {{attrs|safe}}>
+  <option value="">{{ empty }}</option>
+  {% for c in cats %}<option value="{{c.id}}" {{ 'selected' if c.id == selected }}>{{ c.name }}</option>{% endfor %}
+</select>
+{% endmacro %}
+
+{% macro dest_select(accounts, envelopes, current, name, exclude=None, with_income=False) %}
+<select name="{{name}}" class="dest">
+  <option value="gasto" data-cur="DOP" {{ 'selected' if current == 'gasto' }}>Gasto directo</option>
+  {% if with_income %}<option value="ingreso" data-cur="DOP" {{ 'selected' if current == 'ingreso' }}>Ingreso a la nómina</option>{% endif %}
+  <optgroup label="Transferir a cuenta">
+  {% for a in accounts if a.id != exclude %}
+    {% if a.envelopes %}
+      {% for e in a.envelopes %}<option value="e{{e.id}}" data-cur="{{a.currency}}" {{ 'selected' if current == 'e' ~ e.id }}>{{ a.name }} · {{ e.name }}</option>{% endfor %}
+    {% else %}
+      <option value="a{{a.id}}" data-cur="{{a.currency}}" {{ 'selected' if current == 'a' ~ a.id }}>{{ a.name }}{% if a.currency != 'DOP' %} (US$){% endif %}</option>
+    {% endif %}
+  {% endfor %}
+  </optgroup>
+</select>
+{% endmacro %}

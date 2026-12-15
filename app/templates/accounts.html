@@ -9,7 +9,7 @@
   <h2>{{ r.label }}</h2>
   <div class="scroll">
   <table class="tight">
-    <thead><tr><th>Cuenta</th>{% for m in months %}<th class="right {{ 'hide-m' if not loop.last and loop.index < 10 }}">{{ MESES[m[5:]|int][:3] }} {{ m[2:4] }}</th>{% endfor %}</tr></thead>
+    <thead><tr><th>Cuenta</th>{% for m in months %}<th class="right {{ 'hide-m' if not loop.last and loop.index < 10 }}">{% if m == om %}Inicial{% else %}{{ MESES[m[5:]|int][:3] }} {{ m[2:4] }}{% endif %}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for a in r.accounts %}
       <tr style="{{ 'opacity:.5' if a.archived }}"><td><a href="/cuentas/{{a.id}}"><b>{{ a.name }}</b></a> <span class="xs muted">{{ a.currency }}</span></td>
@@ -22,5 +22,5 @@
   </div>
 </div>
 {% endfor %}
-<p class="xs muted">Saldo al cierre de cada mes. En tarjetas de crédito, negativo = lo que debes.</p>
+<p class="xs muted">Saldo al cierre de cada mes, desde el saldo inicial. En tarjetas de crédito, negativo = lo que debes.</p>
 {% endblock %}

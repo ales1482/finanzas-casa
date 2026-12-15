@@ -69,6 +69,31 @@ def shift_month(ym: str, n: int) -> str:
     return f"{y:04d}-{m:02d}"
 
 
+def months_between(a: str, b: str) -> list[str]:
+    out, m = [], a
+    while m <= b:
+        out.append(m); m = shift_month(m, 1)
+    return out
+
+
+def first_data_month(db) -> str | None:
+    """Mes del primer movimiento registrado (o None si no hay)."""
+    d = db.scalar(select(func.min(Transaction.date)))
+    return d.strftime("%Y-%m") if d else None
+
+
+def opening_month(db) -> str:
+    """Mes de inicio de la app: el del saldo inicial más antiguo."""
+    d = db.scalar(select(func.min(Account.opening_date)))
+    return d.strftime("%Y-%m") if d else current_month()
+
+
+def start_month(db) -> str:
+    """Primer mes con movimientos: el día siguiente al saldo inicial (31/12/2026 -> 2027-01)."""
+    d = db.scalar(select(func.min(Account.opening_date)))
+    return (d + timedelta(days=1)).strftime("%Y-%m") if d else current_month()
+
+
 def month_label(ym: str) -> str:
     y, m = map(int, ym.split("-"))
     return f"{MESES[m]} {y}"
@@ -176,26 +201,70 @@ def budget_view(db, ym: str):
     start, end = month_bounds(ym)
     planned = budget_amounts_for(db, ym)
     actual = actual_by_category(db, start, end)
+    # acumulado del año (enero -> mes elegido) y promedio mensual de lo gastado
+    year_start = ym[:4] + "-01"
+    first = max(year_start, start_month(db))
+    if first > ym:
+        first = ym
+    ytd_months = months_between(first, ym)
+    ytd_plan = defaultdict(int)
+    for m in months_between(year_start, ym):
+        for cid, v in budget_amounts_for(db, m).items():
+            ytd_plan[cid] += v
+    ytd_act = actual_by_category(db, month_bounds(ytd_months[0])[0], end)
+    n = max(1, len(ytd_months))
     groups = []
-    tot_p = tot_a = 0
+    tot = defaultdict(int)
     for g in db.scalars(select(CategoryGroup).where(CategoryGroup.income.is_(False))
                         .order_by(CategoryGroup.sort, CategoryGroup.name)):
         cats = []
-        gp = ga = 0
+        gt = defaultdict(int)
         for c in g.categories:
             p, a = planned.get(c.id, 0), actual.get(c.id, 0)
-            if c.archived and not p and not a:
+            yp, avg = ytd_plan.get(c.id, 0), int(round(ytd_act.get(c.id, 0) / n))
+            if c.archived and not p and not a and not avg:
                 continue
-            cats.append({"cat": c, "planned": p, "actual": a, "diff": p - a,
+            cats.append({"cat": c, "planned": p, "actual": a, "diff": p - a, "ytd_plan": yp, "avg": avg,
                          "pct": min(150, int(a * 100 / p)) if p else (100 if a > 0 else 0)})
-            gp += p; ga += a
+            for k, v in (("planned", p), ("actual", a), ("ytd_plan", yp), ("avg", avg)):
+                gt[k] += v
         if not cats:
             continue
-        groups.append({"group": g, "cats": cats, "planned": gp, "actual": ga, "diff": gp - ga,
-                       "pct": min(150, int(ga * 100 / gp)) if gp else (100 if ga > 0 else 0)})
-        tot_p += gp; tot_a += ga
-    return {"groups": groups, "planned": tot_p, "actual": tot_a, "diff": tot_p - tot_a,
-            "pct": min(150, int(tot_a * 100 / tot_p)) if tot_p else 0}
+        groups.append({"group": g, "cats": cats, **gt, "diff": gt["planned"] - gt["actual"],
+                       "pct": min(150, int(gt["actual"] * 100 / gt["planned"])) if gt["planned"] else (100 if gt["actual"] > 0 else 0)})
+        for k in ("planned", "actual", "ytd_plan", "avg"):
+            tot[k] += gt[k]
+    return {"groups": groups, **{k: tot[k] for k in ("planned", "actual", "ytd_plan", "avg")},
+            "diff": tot["planned"] - tot["actual"], "months": n, "first": ytd_months[0],
+            "pct": min(150, int(tot["actual"] * 100 / tot["planned"])) if tot["planned"] else 0}
+
+
+def average_by_group(db, ym: str, max_months=12):
+    """Promedio mensual gastado por grupo, desde el inicio (máx. 12 meses) hasta ym, vs presupuesto del mes."""
+    first = max(start_month(db), shift_month(ym, -(max_months - 1)))
+    if first > ym:
+        first = ym
+    months = months_between(first, ym)
+    act = actual_by_category(db, month_bounds(months[0])[0], month_bounds(ym)[1])
+    plan = budget_amounts_for(db, ym)
+    out = []
+    for g in db.scalars(select(CategoryGroup).where(CategoryGroup.income.is_(False))
+                        .order_by(CategoryGroup.sort, CategoryGroup.name)):
+        a = int(round(sum(act.get(c.id, 0) for c in g.categories) / len(months)))
+        p = sum(plan.get(c.id, 0) for c in g.categories)
+        if a or p:
+            out.append({"group": g, "avg": a, "planned": p,
+                        "pct": min(150, int(a * 100 / p)) if p else (100 if a > 0 else 0)})
+    return out, len(months)
+
+
+def rules_json(db) -> list:
+    return [{"k": norm(r.keyword), "c": r.category_id, "kw": r.keyword} for r in active_rules(db)]
+
+
+def flat_categories(db) -> list:
+    cats = db.scalars(select(Category).where(Category.archived.is_(False)))
+    return sorted(cats, key=lambda c: norm(c.name))
 
 
 # ---------------- reglas ----------------

@@ -157,6 +157,7 @@ def catalogs(db):
     groups = list(db.scalars(select(CategoryGroup).order_by(CategoryGroup.sort, CategoryGroup.name)))
     envelopes = list(db.scalars(select(Envelope).order_by(Envelope.account_id, Envelope.sort)))
     return {"accounts": accounts, "groups": groups, "envelopes": envelopes,
+            "cats_flat": L.flat_categories(db), "rules_json": json.dumps(L.rules_json(db)),
             "envelopes_json": json.dumps({a.id: [{"id": e.id, "name": e.name} for e in envelopes if e.account_id == a.id]
                                           for a in accounts}),
             "currency_json": json.dumps({a.id: a.currency for a in accounts})}
@@ -180,10 +181,12 @@ def home(request: Request, db: Session = Depends(get_db)):
         for a in accs:
             tot[a.currency] = tot.get(a.currency, 0) + bal.get(a.id, 0)
         sections.append({"label": KIND_LABEL[kind], "kind": kind, "accounts": accs, "totals": tot})
-    rate = L.usd_rate(db)
-    net = sum(bal.get(a.id, 0) * (rate if a.currency == "USD" else 1) for a in accounts)
+    net = {"DOP": 0, "USD": 0}
+    for a in accounts:
+        net[a.currency] = net.get(a.currency, 0) + bal.get(a.id, 0)
     ym = request.query_params.get("mes") or L.current_month()
     bv = L.budget_view(db, ym)
+    avg_groups, avg_n = L.average_by_group(db, ym)
     recent = list(db.scalars(select(Transaction).order_by(Transaction.date.desc(), Transaction.id.desc()).limit(10)))
     # gasto de los últimos 6 meses (para el gráfico)
     trend = []
@@ -196,7 +199,8 @@ def home(request: Request, db: Session = Depends(get_db)):
     mx = max([t["v"] for t in trend] + [t["p"] for t in trend] + [1])
     uncategorized = db.scalar(select(func.count(Transaction.id)).where(
         Transaction.category_id.is_(None), Transaction.kind != "transferencia"))
-    return render(request, "home.html", sections=sections, bal=bal, ebal=ebal, net=int(net), bv=bv, ym=ym,
+    return render(request, "home.html", sections=sections, bal=bal, ebal=ebal, net=net, bv=bv, ym=ym,
+                  avg_groups=avg_groups, avg_n=avg_n,
                   recent=recent, trend=trend, mx=mx, uncategorized=uncategorized)
 
 
@@ -337,7 +341,8 @@ def tx_set_category(tid: int, db: Session = Depends(get_db), category_id: str = 
 @app.get("/cuentas", response_class=HTMLResponse)
 def accounts_page(request: Request, db: Session = Depends(get_db), mes: str = ""):
     ym = mes or L.current_month()
-    months = [L.shift_month(ym, -i) for i in range(11, -1, -1)]
+    om = L.opening_month(db)
+    months = [m for m in (L.shift_month(ym, -i) for i in range(11, -1, -1)) if m >= om] or [ym]
     accounts = list(db.scalars(select(Account).order_by(Account.archived, Account.sort, Account.name)))
     ends = {m: L.account_balances(db, L.month_bounds(m)[1]) for m in months}
     rows = []
@@ -345,7 +350,7 @@ def accounts_page(request: Request, db: Session = Depends(get_db), mes: str = ""
         accs = [a for a in accounts if a.kind == kind]
         if accs:
             rows.append({"label": KIND_LABEL[kind], "accounts": accs})
-    return render(request, "accounts.html", rows=rows, months=months, ends=ends, ym=ym,
+    return render(request, "accounts.html", rows=rows, months=months, ends=ends, ym=ym, om=om,
                   bal=L.account_balances(db), ebal=L.envelope_balances(db))
 
 
@@ -402,13 +407,14 @@ async def account_save(request: Request, db: Session = Depends(get_db)):
 def account_detail(request: Request, aid: int, db: Session = Depends(get_db), mes: str = ""):
     a = db.get(Account, aid)
     ym = mes or L.current_month()
-    months = [L.shift_month(ym, -i) for i in range(11, -1, -1)]
+    aom = a.opening_date.strftime("%Y-%m")
+    months = [m for m in (L.shift_month(ym, -i) for i in range(11, -1, -1)) if m >= aom] or [ym]
     summary = L.monthly_account_summary(db, a, months)
     s, e = L.month_bounds(ym)
     txs = list(db.scalars(select(Transaction).where(
         or_(Transaction.account_id == aid, Transaction.to_account_id == aid),
         Transaction.date >= s, Transaction.date <= e).order_by(Transaction.date.desc(), Transaction.id.desc())))
-    return render(request, "account_detail.html", a=a, summary=summary, txs=txs, ym=ym,
+    return render(request, "account_detail.html", a=a, summary=summary, txs=txs, ym=ym, aom=aom,
                   bal=L.account_balances(db).get(aid, 0), ebal=L.envelope_balances(db),
                   prev=L.shift_month(ym, -1), next=L.shift_month(ym, 1))
 
@@ -676,50 +682,91 @@ def payroll_register_form(request: Request, pid: int, db: Session = Depends(get_
     return render(request, "payroll_register.html", t=t, d=d, ym=ym, rate=L.usd_rate(db), **catalogs(db))
 
 
+def parse_dest(db, v: str):
+    """'gasto' | 'ingreso' | 'a<id>' (cuenta) | 'e<id>' (sobre)  ->  (tipo, cuenta, sobre)"""
+    v = (v or "").strip()
+    if v in ("gasto", "ingreso", ""):
+        return (v or "gasto"), None, None
+    if v.startswith("e"):
+        e = db.get(Envelope, int(v[1:]))
+        return "transferencia", e.account_id, e.id
+    return "transferencia", int(v[1:]), None
+
+
 @app.post("/nomina/{pid}/registrar")
 async def payroll_register(request: Request, pid: int, db: Session = Depends(get_db)):
     t = db.get(PayrollTemplate, pid)
     f = await request.form()
     d = date.fromisoformat(f["date"])
-    rate = float(f.get("rate") or L.usd_rate(db))
+    rate = float((f.get("rate") or "").replace(",", "") or L.usd_rate(db))
     batch = f"nom-{pid}-{d.isoformat()}-{uuid.uuid4().hex[:4]}"
     who = request.session["user"]["name"]
+    save = bool(f.get("update_template"))
     n = 0
-    for line in t.lines:
-        if not f.get(f"inc_{line.id}"):
-            continue
-        amt = abs(L.to_cents(f.get(f"amt_{line.id}")))
-        if not amt:
-            continue
-        desc = f.get(f"desc_{line.id}") or line.description
+
+    def build(key, kind, acc_id, env_id, amt, desc, cat_id):
         tx = Transaction(date=d, description=desc, payee=L.clean_payee(desc), batch=batch, created_by=who,
-                         category_id=line.category_id, notes=f"Nómina: {t.name}")
-        if line.kind == "ingreso":
+                         category_id=cat_id, notes=f"Nómina: {t.name}")
+        used_rate = None
+        if kind == "ingreso":
             tx.kind, tx.account_id, tx.amount = "ingreso", t.account_id, amt
-        elif line.kind == "gasto":
+        elif kind == "gasto":
             tx.kind, tx.account_id, tx.amount = "gasto", t.account_id, -amt
-        elif line.kind == "transferencia":
+        elif kind == "transferencia":
             tx.kind, tx.account_id, tx.amount = "transferencia", t.account_id, -amt
-            tx.to_account_id, tx.to_envelope_id = line.to_account_id, line.to_envelope_id
-            if _line_dest_currency(line) == "USD":
-                lrate = float((f.get(f"rate_{line.id}") or "").replace(",", "") or rate)
-                usd = abs(L.to_cents(f.get(f"usd_{line.id}"))) if f.get(f"usd_{line.id}") else 0
+            tx.to_account_id, tx.to_envelope_id = acc_id, env_id
+            if db.get(Account, acc_id).currency == "USD":
+                lrate = float((f.get(f"rate_{key}") or "").replace(",", "") or rate)
+                usd = abs(L.to_cents(f.get(f"usd_{key}"))) if f.get(f"usd_{key}") else 0
                 tx.to_amount = usd or int(round(amt / lrate))
-                tx.notes += f" · RD$ {amt / 100:,.2f} a tasa {amt / tx.to_amount:,.4f}" if tx.to_amount else ""
-                if f.get("update_template"):
-                    line.rate = round(amt / tx.to_amount, 4) if usd else lrate
+                if tx.to_amount:
+                    tx.notes += f" · RD$ {amt / 100:,.2f} a tasa {amt / tx.to_amount:,.4f}"
+                used_rate = round(amt / tx.to_amount, 4) if usd else lrate
             else:
                 tx.to_amount = amt
-        elif line.kind == "entrada":  # dinero que entra a la nómina desde otra cuenta
-            tx.kind, tx.account_id, tx.amount = "transferencia", line.to_account_id, -amt
-            tx.envelope_id = line.to_envelope_id
+        elif kind == "entrada":  # dinero que entra a la nómina desde otra cuenta
+            tx.kind, tx.account_id, tx.amount = "transferencia", acc_id, -amt
+            tx.envelope_id = env_id
             tx.to_account_id, tx.to_amount = t.account_id, amt
-        db.add(tx); n += 1
-    if f.get("update_template"):
-        for line in t.lines:
-            v = f.get(f"amt_{line.id}")
-            if v is not None:
-                line.amount = abs(L.to_cents(v))
+        return tx, used_rate
+
+    for line in t.lines:
+        key = str(line.id)
+        kind, acc_id, env_id = line.kind, line.to_account_id, line.to_envelope_id
+        if line.kind in ("gasto", "transferencia") and f.get(f"dest_{key}"):
+            kind, acc_id, env_id = parse_dest(db, f[f"dest_{key}"])
+        cat_id = int(f[f"cat_{key}"]) if f.get(f"cat_{key}") else (None if f"cat_{key}" in f else line.category_id)
+        amt = abs(L.to_cents(f.get(f"amt_{key}")))
+        desc = (f.get(f"desc_{key}") or line.description).strip()
+        used_rate = None
+        if f.get(f"inc_{key}") and amt:
+            tx, used_rate = build(key, kind, acc_id, env_id, amt, desc, cat_id)
+            db.add(tx); n += 1
+        if save:
+            line.amount, line.description, line.category_id = amt, desc, cat_id
+            if line.kind in ("gasto", "transferencia"):
+                line.kind, line.to_account_id, line.to_envelope_id = kind, acc_id, env_id
+            if used_rate:
+                line.rate = used_rate
+
+    # líneas nuevas agregadas en esta quincena
+    news = sorted({k.split("_", 1)[1] for k in f.keys() if k.startswith("desc_new")})
+    order = max([l.sort for l in t.lines] + [0])
+    for key in news:
+        desc = (f.get(f"desc_{key}") or "").strip()
+        amt = abs(L.to_cents(f.get(f"amt_{key}")))
+        if not desc or not amt:
+            continue
+        kind, acc_id, env_id = parse_dest(db, f.get(f"dest_{key}"))
+        cat_id = int(f[f"cat_{key}"]) if f.get(f"cat_{key}") else None
+        used_rate = None
+        if f.get(f"inc_{key}"):
+            tx, used_rate = build(key, kind, acc_id, env_id, amt, desc, cat_id)
+            db.add(tx); n += 1
+        if f.get(f"keep_{key}"):
+            order += 10
+            db.add(PayrollLine(template_id=t.id, sort=order, kind=kind, description=desc, amount=amt,
+                               category_id=cat_id, to_account_id=acc_id, to_envelope_id=env_id, rate=used_rate))
     db.commit()
     flash(request, f"Quincena registrada: {n} movimientos.")
     return go("/nomina")

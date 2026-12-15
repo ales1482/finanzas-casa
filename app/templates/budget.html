@@ -6,17 +6,21 @@
   <div class="actions">{{ monthnav('/presupuesto', ym, prev, next) }}</div>
 </div>
 <div class="grid g3" style="margin-bottom:16px">
-  <div class="card kpi"><div class="label">Presupuestado</div><div class="value num">{{ bv.planned|money }}</div></div>
+  <div class="card kpi"><div class="label">Presupuestado en el mes</div><div class="value num">{{ bv.planned|money }}</div></div>
   <div class="card kpi"><div class="label">Real (gastado)</div><div class="value num">{{ bv.actual|money }}</div><div style="margin-top:8px">{{ bar(bv.pct) }}</div></div>
   <div class="card kpi"><div class="label">{{ 'Disponible' if bv.diff >= 0 else 'Excedido' }}</div><div class="value num {{ 'neg' if bv.diff < 0 else 'pos' }}">{{ bv.diff|abs|money }}</div></div>
 </div>
-<div class="bhead"><span>Grupo / subgrupo</span><span class="right">Presupuesto</span><span class="right">Real</span><span class="right hide-m">Diferencia</span><span class="hide-m"></span></div>
+<div class="bhead"><span>Grupo / subgrupo</span><span class="right">Presupuesto mes</span><span class="right">Real mes</span><span class="right hide-m">Diferencia</span>
+  <span class="right hide-m" title="Suma del presupuesto de enero a {{ month_label(ym) }}">Presup. acumulado {{ ym[:4] }}</span>
+  <span class="right hide-m" title="Gastado de {{ month_label(bv.first) }} a {{ month_label(ym) }}, dividido entre {{ bv.months }} meses">Promedio real mensual</span><span class="hide-m"></span></div>
 {% for g in bv.groups %}
 <details class="card bgroup" open>
   <summary><span><span class="dot" style="background:{{g.group.color}}"></span>{{ g.group.name }}</span>
     <span class="right num">{{ g.planned|money(symbol=False) }}</span>
     <span class="right num">{{ g.actual|money(symbol=False) }}</span>
     <span class="right num hide-m {{ 'neg' if g.diff < 0 }}">{{ g.diff|money(symbol=False) }}</span>
+    <span class="right num hide-m">{{ g.ytd_plan|money(symbol=False) }}</span>
+    <span class="right num hide-m {{ 'neg' if g.avg > g.planned and g.planned }}">{{ g.avg|money(symbol=False) }}</span>
     <span class="hide-m">{{ bar(g.pct) }}</span></summary>
   {% for c in g.cats %}
   <div class="bline" id="c{{c.cat.id}}">
@@ -32,10 +36,12 @@
     </span>
     <a class="right num small" href="/movimientos?mes={{ym}}&categoria={{c.cat.id}}">{{ c.actual|money(symbol=False) }}</a>
     <span class="right num small hide-m {{ 'neg' if c.diff < 0 }}">{{ c.diff|money(symbol=False) }}</span>
+    <span class="right num small hide-m">{{ c.ytd_plan|money(symbol=False) }}</span>
+    <span class="right num small hide-m {{ 'neg' if c.avg > c.planned and c.planned }}">{{ c.avg|money(symbol=False) }}</span>
     <span class="hide-m">{{ bar(c.pct) }}</span>
   </div>
   {% endfor %}
 </details>
 {% endfor %}
-<p class="xs muted">“Real” incluye todo movimiento con esa categoría en el mes (gastos y transferencias, como en tu Excel). Los montos en US$ se convierten a RD$ con la tasa {{ rate }} (cámbiala en Ajustes). Toca un monto del presupuesto para cambiarlo.</p>
+<p class="xs muted">“Presup. acumulado” suma el presupuesto de enero a {{ month_label(ym) }}. “Promedio real mensual” es lo gastado de {{ month_label(bv.first) }} a {{ month_label(ym) }} dividido entre {{ bv.months }} {{ 'mes' if bv.months == 1 else 'meses' }}. “Real” incluye todo movimiento con esa categoría en el mes (gastos y transferencias, como en tu Excel). Los montos en US$ se convierten a RD$ con la tasa {{ rate }} (cámbiala en Ajustes). Toca un monto del presupuesto para cambiarlo.</p>
 {% endblock %}

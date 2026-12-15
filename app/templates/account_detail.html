@@ -15,7 +15,7 @@
   <h2>Resumen por mes</h2>
   <div class="scroll"><table class="tight">
     <thead><tr><th>Mes</th><th class="right">{{ 'Gastado / salidas' if a.kind=='tarjeta' else 'Débitos' }}</th><th class="right">{{ 'Pagado / entradas' if a.kind=='tarjeta' else 'Créditos' }}</th><th class="right">Saldo al cierre</th></tr></thead>
-    <tbody>{% for r in summary|reverse %}<tr><td><a href="?mes={{r.month}}">{{ month_label(r.month) }}</a></td>
+    <tbody>{% for r in summary|reverse %}<tr><td><a href="?mes={{r.month}}">{{ 'Saldo inicial' if r.month == aom else month_label(r.month) }}</a></td>
       <td class="right num neg">{{ r.out|money(symbol=False) }}</td><td class="right num pos">{{ r['in']|money(symbol=False) }}</td>
       <td class="right num {{ 'neg' if r.balance < 0 }}"><b>{{ r.balance|money(symbol=False) }}</b></td></tr>{% endfor %}</tbody>
   </table></div>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import cat_select, acc_select %}
+{% from "_macros.html" import cat_flat, acc_select %}
 {% set hide_fab = True %}
 {% block content %}
 <div class="top"><h1>{{ 'Nuevo movimiento' if new else 'Editar movimiento' }}</h1></div>
@@ -25,9 +25,9 @@
     <div class="field" id="toamtbox"><label>Monto que llega <span class="muted" id="tocur"></span></label>
       <input name="to_amount" inputmode="decimal" value="{{ t.to_amount|plain if t.to_amount else '' }}" placeholder="Se calcula con la tasa si lo dejas vacío"></div>
   </div>
-  <div class="field"><label>Descripción</label><input name="description" value="{{ t.description }}" placeholder="Ej.: Supermercado Bravo" list="desc-hints"></div>
-  <div class="field"><label>Categoría</label>{{ cat_select(groups, t.category_id) }}
-    <div class="xs muted" style="margin-top:4px">Si la dejas vacía, se aplican las reglas automáticas.</div></div>
+  <div class="field"><label>Descripción</label><input name="description" id="desc" value="{{ t.description }}" placeholder="Ej.: Supermercado Bravo" autocomplete="off"></div>
+  <div class="field"><label>Categoría</label>{{ cat_flat(cats_flat, t.category_id, attrs='id=cat') }}
+    <div class="xs muted" style="margin-top:4px" id="rulehint">Se elige sola según las reglas al escribir la descripción.</div></div>
   <details class="field"><summary class="small muted" style="cursor:pointer">Más opciones</summary>
     <div class="field" style="margin-top:10px"><label>Comercio / beneficiario</label><input name="payee" value="{{ t.payee or '' }}"></div>
     <div class="field"><label>Notas</label><textarea name="notes" rows="2">{{ t.notes or '' }}</textarea></div>
@@ -42,7 +42,14 @@
 {% endblock %}
 {% block scripts %}
 <script>
-const ENV = {{ envelopes_json|safe }}, CUR = {{ currency_json|safe }};
+const ENV = {{ envelopes_json|safe }}, CUR = {{ currency_json|safe }}, RULES = {{ rules_json|safe }};
 txForm(ENV, CUR);
+ruleAuto(document.getElementById('desc'), document.getElementById('cat'), RULES, document.getElementById('rulehint'), {{ 'true' if t.category_id else 'false' }});
+document.getElementById('txform').addEventListener('submit', e => {
+  const kind = document.querySelector('input[name=kind]:checked').value;
+  if (e.submitter && e.submitter.name === 'borrar') return;
+  if (kind !== 'transferencia' && !document.getElementById('cat').value &&
+      !confirm('Este movimiento no tiene categoría y no contará en el presupuesto. ¿Guardarlo así?')) e.preventDefault();
+});
 </script>
 {% endblock %}
