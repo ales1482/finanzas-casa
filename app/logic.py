@@ -385,8 +385,28 @@ def read_table(filename: str, data: bytes) -> list[list[str]]:
     return [row for row in csv.reader(io.StringIO(text), delimiter=delim)]
 
 
-def parse_date(s: str, fmt: str) -> date | None:
-    s = (s or "").strip()
+MES_ABR = {"ENE": 1, "FEB": 2, "MAR": 3, "ABR": 4, "MAY": 5, "JUN": 6, "JUL": 7, "AGO": 8, "SEP": 9, "SET": 9,
+           "OCT": 10, "NOV": 11, "DIC": 12, "JAN": 1, "APR": 4, "AUG": 8, "DEC": 12}
+
+
+def parse_spanish_date(s: str) -> date | None:
+    """'Mié, Dic 9, 2026' / 'Dic 9, 2026' / '9 Dic 2026' -> date"""
+    t = norm(s).replace(",", " ")
+    m = re.search(r"([A-Z]{3})[A-Z]*\.?\s+(\d{1,2})\s+(\d{4})", t) or None
+    if m and m.group(1) in MES_ABR:
+        return date(int(m.group(3)), MES_ABR[m.group(1)], int(m.group(2)))
+    m = re.search(r"(\d{1,2})\s+([A-Z]{3})[A-Z]*\.?\s+(\d{4})", t)
+    if m and m.group(2) in MES_ABR:
+        return date(int(m.group(3)), MES_ABR[m.group(2)], int(m.group(1)))
+    return None
+
+
+def parse_date(s, fmt: str = "%d/%m/%Y") -> date | None:
+    if isinstance(s, datetime):
+        return s.date()
+    if isinstance(s, date):
+        return s
+    s = (str(s) if s is not None else "").strip()
     if not s:
         return None
     for f in (fmt, "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%m/%d/%Y", "%d/%m/%y", "%Y/%m/%d"):
@@ -394,7 +414,7 @@ def parse_date(s: str, fmt: str) -> date | None:
             return datetime.strptime(s[:10] if f == "%Y-%m-%d" else s, f).date()
         except ValueError:
             continue
-    return None
+    return parse_spanish_date(s)
 
 
 def import_key(account_id: int, d: date, amount: int, desc: str, occurrence: int) -> str:
@@ -530,3 +550,41 @@ def dashboard_data(db, ym: str):
             "planned": bv["planned"], "actual": bv["actual"], "remaining": bv["planned"] - bv["actual"],
             "spent_month": spent_month, "nw": nw, "by_group": by_group, "progress": progress, "trend": trend,
             "month_opts": month_opts, "today_m": today_m}
+
+
+# ---------------- carga masiva (plantilla Excel) ----------------
+BULK_HEADERS = {"FECHA": "date", "DESCRIPCION": "desc", "MONTO": "amount", "MONEDA": "currency",
+                "CUENTA": "account", "CATEGORIA": "category", "NOTAS": "notes"}
+
+
+def read_bulk_workbook(data: bytes) -> list[dict]:
+    """Lee las hojas con encabezados Fecha / Descripción / Monto / Cuenta (p. ej. 'Para la app' y 'Carga manual').
+    Monto: positivo = gasto o pago que sale; negativo = ingreso, pago recibido o devolución (como el estado de la tarjeta)."""
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=True)
+    out = []
+    for ws in wb.worksheets:
+        cols, hdr_row = None, None
+        for i, row in enumerate(ws.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
+            names = [norm(str(v)).split(" (")[0].split(" ")[0] if v is not None else "" for v in row]
+            found = {BULK_HEADERS[n]: j for j, n in enumerate(names) if n in BULK_HEADERS}
+            if {"date", "desc", "amount", "account"} <= set(found):
+                cols, hdr_row = found, i
+                break
+        if not cols:
+            continue
+        for rn, row in enumerate(ws.iter_rows(min_row=hdr_row + 1, values_only=True), start=hdr_row + 1):
+            get = lambda k: row[cols[k]] if k in cols and cols[k] < len(row) else None
+            desc, raw_amt = get("desc"), get("amount")
+            if desc in (None, "") and raw_amt in (None, ""):
+                continue
+            d = parse_date(get("date"))
+            try:
+                amt = to_cents(raw_amt) if not isinstance(raw_amt, str) else to_cents(re.sub(r"[A-Za-z\s\xa0]", "", raw_amt))
+            except ValueError:
+                amt = None
+            out.append({"sheet": ws.title, "row": rn, "date": d, "description": str(desc or "").strip(),
+                        "amount": -amt if amt is not None else None,  # en la app: negativo = sale dinero
+                        "account": str(get("account") or "").strip(), "category": str(get("category") or "").strip(),
+                        "notes": str(get("notes") or "").strip()})
+    return out

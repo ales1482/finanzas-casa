@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cat_flat %}
+{% block content %}
+<div class="top"><div><div class="muted small"><a href="/importar">Importar</a> · {{ filename }}</div><h1>Carga masiva · vista previa</h1>
+  <div class="small muted">{{ n_ok }} listos · {{ n_dup }} parecen duplicados (desmarcados) · {{ n_err }} con problemas (no se importan)</div></div></div>
+<form method="post" action="/importar/masiva/confirmar" id="bulkf">
+<div class="card scroll">
+<table class="tight small">
+  <thead><tr><th><input type="checkbox" checked onclick="document.querySelectorAll('.inc').forEach(c=>c.checked=this.checked)"></th>
+    <th>Fecha</th><th>Descripción</th><th>Cuenta</th><th class="right">Monto</th><th>Categoría</th><th>Hoja / fila</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set i = loop.index %}
+  <tr style="{{ 'opacity:.55' if r.error or r.dup }}">
+    <td>{% if not r.error %}<input type="checkbox" class="inc" name="inc_{{i}}" {{ '' if r.dup else 'checked' }}>
+      <input type="hidden" name="date_{{i}}" value="{{ r.date }}"><input type="hidden" name="amt_{{i}}" value="{{ r.amount }}">
+      <input type="hidden" name="desc_{{i}}" value="{{ r.description }}"><input type="hidden" name="acc_{{i}}" value="{{ r.acc.id }}">
+      <input type="hidden" name="env_{{i}}" value="{{ r.env.id if r.env else '' }}"><input type="hidden" name="key_{{i}}" value="{{ r.key }}">
+      <input type="hidden" name="notes_{{i}}" value="{{ r.notes }}">{% endif %}</td>
+    <td class="num">{{ r.date.strftime('%d/%m/%Y') if r.date else '—' }}</td>
+    <td>{{ r.description }}
+      {% if r.error %}<div><span class="pill" style="background:#fde8e8;color:#9b1c1c">{{ r.error }}</span></div>{% endif %}
+      {% if r.dup %} <span class="pill warn">duplicado</span>{% endif %}
+      {% if r.warn %}<div><span class="pill warn">{{ r.warn }}</span></div>{% endif %}</td>
+    <td>{{ r.acc.name if r.acc else r.account }}{% if r.env %} · {{ r.env.name }}{% endif %}</td>
+    <td class="right num {{ 'neg' if (r.amount or 0) < 0 else 'pos' }}">{% if r.amount is not none and r.acc %}{{ r.amount|money(r.acc.currency, sign=True) }}{% elif r.amount is not none %}{{ r.amount|money(symbol=False) }}{% endif %}</td>
+    <td style="min-width:190px">{% if not r.error %}{{ cat_flat(cats_flat, r.category_id, 'cat_' ~ i, 'Sin categoría', 'class=cat') }}{% endif %}</td>
+    <td class="xs muted">{{ r.sheet }} · {{ r.row }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div style="margin-top:14px"><button class="btn primary">Importar seleccionados</button> <a class="btn ghost" href="/importar">Cancelar</a></div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+document.getElementById('bulkf').addEventListener('submit', e => {
+  let n = 0, t = 0;
+  document.querySelectorAll('.inc').forEach(c => { if (c.checked) { t++; if (!c.closest('tr').querySelector('.cat').value) n++; } });
+  if (!t) { alert('No hay movimientos seleccionados.'); e.preventDefault(); return; }
+  if (n && !confirm(n + ' de ' + t + ' movimientos no tienen categoría y no contarán en el presupuesto. ¿Importarlos así?')) e.preventDefault();
+});
+</script>{% endblock %}

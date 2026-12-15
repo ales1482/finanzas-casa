@@ -301,7 +301,7 @@ def tx_new(request: Request, db: Session = Depends(get_db), kind: str = "gasto",
 
 @app.post("/movimientos/nuevo")
 async def tx_create(request: Request, db: Session = Depends(get_db)):
-    f = dict(await request.form())
+    f = dict(await request.form(max_fields=100000))
     t = Transaction(created_by=request.session["user"]["name"])
     try:
         tx_from_form(t, db, f)
@@ -324,7 +324,7 @@ def tx_edit(request: Request, tid: int, db: Session = Depends(get_db)):
 @app.post("/movimientos/{tid}")
 async def tx_update(request: Request, tid: int, db: Session = Depends(get_db)):
     t = db.get(Transaction, tid)
-    f = dict(await request.form())
+    f = dict(await request.form(max_fields=100000))
     if f.get("borrar"):
         db.delete(t); db.commit()
         flash(request, "Movimiento borrado.")
@@ -377,7 +377,7 @@ def account_edit(request: Request, aid: int, db: Session = Depends(get_db)):
 
 @app.post("/cuentas/guardar")
 async def account_save(request: Request, db: Session = Depends(get_db)):
-    f = await request.form()
+    f = await request.form(max_fields=100000)
     a = db.get(Account, int(f["id"])) if f.get("id") else Account()
     a.name = f["name"].strip()
     a.kind = f["kind"]
@@ -439,7 +439,7 @@ def opening_page(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/saldos-iniciales")
 async def opening_save(request: Request, db: Session = Depends(get_db)):
-    f = await request.form()
+    f = await request.form(max_fields=100000)
     od = date.fromisoformat(f.get("opening_date") or "2026-12-31")
     for a in db.scalars(select(Account).where(Account.archived.is_(False))):
         a.opening_date = od
@@ -501,7 +501,7 @@ def categories_page(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/categorias/guardar")
 async def categories_save(request: Request, db: Session = Depends(get_db)):
-    f = await request.form()
+    f = await request.form(max_fields=100000)
     action = f.get("action")
     if action == "nuevo_grupo" and f.get("name", "").strip():
         db.add(CategoryGroup(name=f["name"].strip(), sort=int(f.get("sort") or 99), color=f.get("color") or "#6366f1",
@@ -543,7 +543,7 @@ def rules_page(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/reglas/guardar")
 async def rules_save(request: Request, db: Session = Depends(get_db)):
-    f = await request.form()
+    f = await request.form(max_fields=100000)
     action = f.get("action")
     if action == "nueva" and f.get("keyword", "").strip() and f.get("category_id"):
         db.add(Rule(keyword=f["keyword"].strip(), category_id=int(f["category_id"]), payee=f.get("payee", "").strip(),
@@ -604,7 +604,7 @@ def profile_from_form(f, db) -> ImportProfile:
 
 @app.post("/importar/vista", response_class=HTMLResponse)
 async def import_preview(request: Request, db: Session = Depends(get_db)):
-    f = await request.form()
+    f = await request.form(max_fields=100000)
     p = profile_from_form(f, db)
     if f.get("save_name", "").strip():
         p.name = f["save_name"].strip()
@@ -632,7 +632,7 @@ async def import_preview(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/importar/confirmar")
 async def import_confirm(request: Request, db: Session = Depends(get_db)):
-    f = await request.form()
+    f = await request.form(max_fields=100000)
     account_id = int(f["account_id"])
     n = 0
     batch = "imp-" + uuid.uuid4().hex[:8]
@@ -658,6 +658,106 @@ async def import_confirm(request: Request, db: Session = Depends(get_db)):
         pass
     flash(request, f"Importados {n} movimientos.")
     return go(f"/cuentas/{account_id}")
+
+
+def account_lookup(db):
+    """nombre normalizado -> (cuenta, sobre). Acepta 'Cuenta' o 'Cuenta · Sobre'."""
+    m = {}
+    for a in db.scalars(select(Account)):
+        m[L.norm(a.name)] = (a, None)
+        for e in a.envelopes:
+            m[L.norm(f"{a.name} · {e.name}")] = (a, e)
+            m[L.norm(f"{a.name} - {e.name}")] = (a, e)
+    return m
+
+
+@app.post("/importar/masiva", response_class=HTMLResponse)
+async def bulk_upload(request: Request, db: Session = Depends(get_db), file: UploadFile = File(...)):
+    try:
+        rows = L.read_bulk_workbook(await file.read())
+    except Exception as e:  # archivo dañado o que no es Excel
+        flash(request, f"No pude leer el archivo: {e}")
+        return go("/importar")
+    if not rows:
+        flash(request, "No encontré hojas con las columnas Fecha, Descripción, Monto y Cuenta.")
+        return go("/importar")
+    accs = account_lookup(db)
+    cats = {L.norm(c.name): c for c in db.scalars(select(Category))}
+    rules, hist = L.active_rules(db), L.history_json(db)
+    seen = {}
+    for r in rows:
+        r["error"], r["warn"] = "", ""
+        a, e = accs.get(L.norm(r["account"]), (None, None))
+        r["acc"], r["env"] = a, e
+        if not r["date"]:
+            r["error"] = "Fecha no válida"
+        elif r["amount"] in (None, 0):
+            r["error"] = "Sin monto"
+        elif not a:
+            r["error"] = f"Cuenta «{r['account'] or 'vacía'}» no existe en la app"
+        elif r["date"] <= a.opening_date:
+            r["error"] = f"Fecha anterior al saldo inicial ({a.opening_date.strftime('%d/%m/%Y')})"
+        r["category_id"] = None
+        if r["category"]:
+            c = cats.get(L.norm(r["category"]))
+            if c:
+                r["category_id"] = c.id
+            else:
+                r["warn"] = f"Categoría «{r['category']}» no existe"
+        if not r["category_id"] and r["description"]:
+            rule = L.find_rule(rules, r["description"])
+            if rule:
+                r["category_id"] = rule.category_id
+            else:
+                best = max(hist, key=lambda h: L.match_score(r["description"], h["kw"]), default=None)
+                if best and L.match_score(r["description"], best["kw"]) >= 0.8:
+                    r["category_id"] = best["c"]
+        r["dup"] = False
+        if not r["error"]:
+            base = (a.id, r["date"], r["amount"], L.norm(r["description"]))
+            seen[base] = seen.get(base, 0) + 1
+            r["key"] = L.import_key(a.id, r["date"], r["amount"], r["description"], seen[base])
+            d0, d1 = r["date"] - timedelta(days=5), r["date"] + timedelta(days=5)
+            r["dup"] = bool(db.scalar(select(func.count(Transaction.id)).where(Transaction.import_key == r["key"]))) or bool(
+                db.scalar(select(func.count(Transaction.id)).where(
+                    or_((Transaction.account_id == a.id) & (Transaction.amount == r["amount"]),
+                        (Transaction.to_account_id == a.id) & (Transaction.to_amount == r["amount"])),
+                    Transaction.date >= d0, Transaction.date <= d1)))
+    rows.sort(key=lambda r: (bool(r["error"]), r["dup"], r["date"] or date.min))
+    ok = [r for r in rows if not r["error"]]
+    return render(request, "import_bulk.html", rows=rows, n_ok=len(ok), n_dup=sum(r["dup"] for r in ok),
+                  n_err=len(rows) - len(ok), filename=file.filename, **catalogs(db))
+
+
+@app.post("/importar/masiva/confirmar")
+async def bulk_confirm(request: Request, db: Session = Depends(get_db)):
+    f = await request.form(max_fields=100000)
+    batch = "mas-" + uuid.uuid4().hex[:8]
+    who = request.session["user"]["name"]
+    n = 0
+    for k in f.keys():
+        if not k.startswith("inc_"):
+            continue
+        i = k[4:]
+        amt = int(f[f"amt_{i}"])
+        desc = f[f"desc_{i}"]
+        cat = f.get(f"cat_{i}")
+        db.add(Transaction(date=date.fromisoformat(f[f"date_{i}"]), kind="gasto" if amt < 0 else "ingreso",
+                           description=desc, payee=L.clean_payee(desc), account_id=int(f[f"acc_{i}"]),
+                           envelope_id=int(f[f"env_{i}"]) if f.get(f"env_{i}") else None, amount=amt,
+                           category_id=int(cat) if cat else None, notes=f.get(f"notes_{i}", ""),
+                           import_key=f[f"key_{i}"], batch=batch, created_by=who))
+        n += 1
+    db.commit()
+    flash(request, f"Carga masiva: {n} movimientos importados.")
+    return go("/movimientos?mes=todos")
+
+
+@app.get("/importar/plantilla")
+def bulk_template(db: Session = Depends(get_db)):
+    from .template_xlsx import build_template
+    path = build_template(db, os.path.join(TMP, "Carga_masiva_movimientos.xlsx"))
+    return FileResponse(path, filename="Carga_masiva_movimientos.xlsx")
 
 
 @app.post("/importar/perfil/borrar")
@@ -706,7 +806,7 @@ def parse_dest(db, v: str):
 @app.post("/nomina/{pid}/registrar")
 async def payroll_register(request: Request, pid: int, db: Session = Depends(get_db)):
     t = db.get(PayrollTemplate, pid)
-    f = await request.form()
+    f = await request.form(max_fields=100000)
     d = date.fromisoformat(f["date"])
     rate = float((f.get("rate") or "").replace(",", "") or L.usd_rate(db))
     batch = f"nom-{pid}-{d.isoformat()}-{uuid.uuid4().hex[:4]}"
@@ -797,7 +897,7 @@ def payroll_edit(request: Request, pid: int, db: Session = Depends(get_db)):
 
 @app.post("/nomina/guardar")
 async def payroll_save(request: Request, db: Session = Depends(get_db)):
-    f = await request.form()
+    f = await request.form(max_fields=100000)
     t = db.get(PayrollTemplate, int(f["id"])) if f.get("id") and f["id"] != "0" else PayrollTemplate()
     if f.get("borrar_plantilla"):
         db.delete(t); db.commit()
@@ -841,7 +941,7 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/ajustes")
 async def settings_save(request: Request, db: Session = Depends(get_db)):
-    f = await request.form()
+    f = await request.form(max_fields=100000)
     if f.get("action") == "tasa":
         L.set_setting(db, "usd_rate", f.get("usd_rate", "60").replace(",", "."))
         flash(request, "Tasa guardada.")

@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="top"><div><h1>Importar extracto</h1><div class="muted small">Sube el archivo CSV o Excel que descargas de la página del banco o de la tarjeta.</div></div></div>
+<div class="card" style="margin-bottom:16px;border-color:#bfd8cc;background:#f6fbf8">
+  <div class="top" style="margin-bottom:8px"><div><h2 style="margin:0">Carga masiva desde Excel</h2>
+    <div class="small muted">Tu archivo con las hojas «Para la app» (movimientos del banco) y/o «Carga manual». Varias cuentas a la vez.</div></div>
+    <a class="btn sm" href="/importar/plantilla">Descargar plantilla vacía</a></div>
+  <form method="post" action="/importar/masiva" enctype="multipart/form-data" class="row wrap-m" style="align-items:end">
+    <div><input type="file" name="file" accept=".xlsx,.xlsm" required></div>
+    <div style="flex:none"><button class="btn primary">Ver vista previa</button></div>
+  </form>
+</div>
+<h2>Extracto de una sola cuenta (CSV o Excel del banco)</h2>
 <div class="grid g2" style="align-items:start">
 <form method="post" action="/importar/subir" enctype="multipart/form-data" class="card">
   <div class="field"><label>Archivo (.csv, .xlsx)</label><input type="file" name="file" accept=".csv,.txt,.xlsx,.xlsm" required></div>
