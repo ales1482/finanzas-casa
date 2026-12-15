@@ -61,7 +61,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="/static/charts.js?v=1"></script>
+<script src="{{ asset('charts.js') }}"></script>
 <script>
 const D = {{ data_json|safe }};
 const cur = {DOP: 'RD$', USD: 'US$'};

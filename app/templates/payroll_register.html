@@ -149,7 +149,7 @@ function restore(d) {
   f.querySelectorAll('[name]').forEach(el => {
     if (el.name === 'force' || el.name === 'mes') return;
     if (el.type === 'checkbox') el.checked = !!d[el.name];
-    else if (el.name in d) el.value = el.name.startsWith('desc_') ? smartTitle(d[el.name]) : d[el.name];
+    else if (el.name in d) el.value = el.name.startsWith('desc_') && typeof smartTitle === 'function' ? smartTitle(d[el.name]) : d[el.name];
   });
   document.querySelectorAll('.pl').forEach(syncRow);
 }

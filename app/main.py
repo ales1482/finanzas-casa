@@ -49,6 +49,19 @@ T.env.globals["month_label"] = L.month_label
 T.env.globals["MESES"] = L.MESES
 
 
+def asset(path: str) -> str:
+    """URL de un archivo estático con su fecha de modificación: al actualizar la app,
+    el navegador descarga la versión nueva en vez de usar la vieja guardada en caché."""
+    try:
+        v = int(os.path.getmtime(os.path.join(BASE, "static", path)))
+    except OSError:
+        v = 0
+    return f"/static/{path}?v={v}"
+
+
+T.env.globals["asset"] = asset
+
+
 def get_db():
     db = SessionLocal()
     try:
