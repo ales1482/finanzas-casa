@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_macros.html" import bar %}
+{% block content %}
+<div class="top">
+  <h1>Dashboard</h1>
+  <form><select name="mes" onchange="this.form.submit()" style="min-width:230px">
+    {% for m, lbl in d.month_opts %}<option value="{{m}}" {{ 'selected' if m == d.ym }}>{{ '📅 ' if m > d.today_m }}{{ lbl }}{{ ' (Proyectado)' if m > d.today_m }}</option>{% endfor %}
+  </select></form>
+</div>
+{% if d.projected %}<div class="flash" style="background:#eef2ff;color:#3730a3">Mes proyectado: ingresos según tus plantillas de nómina y gastos según el presupuesto. Los saldos son los de hoy.</div>{% endif %}
+
+<div class="grid g4" style="margin-bottom:16px">
+  {% for key, label, hint in [('net','Patrimonio neto','Todo lo que tienes menos lo que debes'),('savings','Ahorros e inversiones','Cuentas de ahorro, Estudios, GESOP…'),('liquid','Liquidez','Dinero disponible: cuentas y nómina')] %}
+  <div class="card kpi"><div class="label">{{ label }}</div>
+    <div class="value num {{ 'neg' if d.kb[key].DOP < 0 }}" style="font-size:22px">{{ d.kb[key].DOP|money('DOP') }}</div>
+    <div class="num small {{ 'neg' if d.kb[key].USD < 0 else 'muted' }}" style="font-weight:600">{{ d.kb[key].USD|money('USD') }}</div>
+    <div class="xs muted" style="margin-top:4px">{{ hint }}</div></div>
+  {% endfor %}
+  <div class="card kpi"><div class="label">Ahorro presupuestado</div>
+    <div class="value num" style="font-size:22px">{{ d.sav_budget|money }}</div>
+    <div class="xs muted" style="margin-top:4px">Grupo AHORROS en {{ month_label(d.ym) }}</div></div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="center" style="display:flex;flex-wrap:wrap;justify-content:center;gap:14px 48px">
+    <div style="flex:none"><div class="small muted">{{ 'Ingresos proyectados' if d.projected else 'Ingresos' }}</div><div class="num pos" style="font-size:24px;font-weight:700">{{ d.income|money }}</div></div>
+    <div style="flex:none"><div class="small muted">Presupuesto</div><div class="num" style="font-size:24px;font-weight:700">{{ d.planned|money }}</div></div>
+    <div style="flex:none"><div class="small muted">{{ 'Sobrante proyectado' if d.projected else 'Ingresos − gasto' }}</div>
+      {% set bal = d.income - (d.planned if d.projected else d.actual) %}<div class="num {{ 'neg' if bal < 0 else '' }}" style="font-size:24px;font-weight:700">{{ bal|money }}</div></div>
+  </div>
+</div>
+
+{% if not d.projected %}<div class="card" style="margin-bottom:16px;padding:12px 18px">
+  <div class="small center">Real este mes: <b class="num">{{ d.actual|money }}</b> gastado
+    <span class="muted">({{ d.remaining|abs|money }} {{ 'restante' if d.remaining >= 0 else 'excedido' }})</span></div>
+  <div style="margin-top:8px">{{ bar((d.actual * 100 / d.planned)|int if d.planned else 0) }}</div>
+</div>{% endif %}
+
+<div class="grid g2">
+  <div class="card"><div class="ch-head"><div><h2>Patrimonio neto</h2><div class="xs muted">Al cierre de cada mes</div></div>
+    <div class="seg ch-tog" data-chart="nw"><label><input type="radio" name="nwc" value="DOP" checked><span>RD$</span></label><label><input type="radio" name="nwc" value="USD"><span>US$</span></label></div></div>
+    <div class="chart-box" id="ch-nw"></div></div>
+  <div class="card"><div class="ch-head"><div><h2>Liquidez</h2><div class="xs muted">Dinero disponible a lo largo del tiempo</div></div>
+    <div class="seg ch-tog" data-chart="liq"><label><input type="radio" name="lqc" value="DOP" checked><span>RD$</span></label><label><input type="radio" name="lqc" value="USD"><span>US$</span></label></div></div>
+    <div class="chart-box" id="ch-liq"></div></div>
+  <div class="card"><div class="ch-head"><div><h2>{{ 'Gasto proyectado por categoría' if d.projected else 'Gasto por categoría' }}</h2><div class="xs muted">{{ month_label(d.ym) }} · {{ 'según presupuesto' if d.projected else 'sin ahorros' }}</div></div></div>
+    <div class="chart-box" id="ch-cat"></div></div>
+  <div class="card"><div class="ch-head"><div><h2>Progreso del presupuesto</h2><div class="xs muted">{{ month_label(d.ym) }} · real vs presupuesto</div></div></div>
+    <div class="chart-box" id="ch-prog"></div></div>
+  <div class="card"><div class="ch-head"><div><h2>Tendencia de gasto</h2><div class="xs muted">Últimos 6 meses · sin ahorros</div></div>
+    <div class="legend"><span><i class="sw" style="background:#2b8a68"></i>Gastado</span><span><i class="sw ref"></i>Presupuesto</span></div></div>
+    <div class="chart-box" id="ch-trend"></div></div>
+  <div class="card"><div class="ch-head"><div><h2>Ingresos vs gastos</h2><div class="xs muted">Últimos 6 meses</div></div>
+    <div class="legend"><span><i class="sw" style="background:#2b8a68"></i>Ingresos</span><span><i class="sw" style="background:#c2410c"></i>Gastos</span></div></div>
+    <div class="chart-box" id="ch-io"></div>
+    <details class="xs" style="margin-top:8px"><summary class="muted" style="cursor:pointer">Ver como tabla</summary>
+      <table class="tight"><thead><tr><th>Mes</th><th class="right">Ingresos</th><th class="right">Gastos</th><th class="right">Ahorro</th><th class="right">Presupuesto</th></tr></thead><tbody>
+      {% for i in range(d.trend.labels|length) %}<tr><td>{{ d.trend.labels[i] }}</td><td class="right num">{{ d.trend.income[i]|money(symbol=False) }}</td>
+        <td class="right num">{{ d.trend.spent[i]|money(symbol=False) }}</td><td class="right num">{{ d.trend.saved[i]|money(symbol=False) }}</td><td class="right num">{{ d.trend.budget[i]|money(symbol=False) }}</td></tr>{% endfor %}
+      </tbody></table></details></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/charts.js?v=1"></script>
+<script>
+const D = {{ data_json|safe }};
+const cur = {DOP: 'RD$', USD: 'US$'};
+function drawNW() { const c = document.querySelector('input[name=nwc]:checked').value; lineChart(document.getElementById('ch-nw'), D.nw.labels, D.nw[c], cur[c]); }
+function drawLiq() { const c = document.querySelector('input[name=lqc]:checked').value; lineChart(document.getElementById('ch-liq'), D.nw.labels, D.nw['liq' + c], cur[c]); }
+function drawAll() {
+  drawNW(); drawLiq();
+  hBars(document.getElementById('ch-cat'), D.by_group);
+  progressBars(document.getElementById('ch-prog'), D.progress);
+  groupedBars(document.getElementById('ch-trend'), D.trend.labels, [{name: 'Gastado', color: CH.in, values: D.trend.spent}], {name: 'Presupuesto', values: D.trend.budget});
+  groupedBars(document.getElementById('ch-io'), D.trend.labels, [{name: 'Ingresos', color: CH.in, values: D.trend.income}, {name: 'Gastos', color: CH.out, values: D.trend.spent}]);
+}
+document.querySelectorAll('input[name=nwc]').forEach(i => i.addEventListener('change', drawNW));
+document.querySelectorAll('input[name=lqc]').forEach(i => i.addEventListener('change', drawLiq));
+drawAll(); let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(drawAll, 150); });
+</script>
+{% endblock %}

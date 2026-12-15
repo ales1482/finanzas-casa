@@ -204,6 +204,15 @@ def home(request: Request, db: Session = Depends(get_db)):
                   recent=recent, trend=trend, mx=mx, uncategorized=uncategorized)
 
 
+# ---------------- dashboard ----------------
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard(request: Request, db: Session = Depends(get_db), mes: str = ""):
+    ym = mes or L.current_month()
+    d = L.dashboard_data(db, ym)
+    return render(request, "dashboard.html", d=d, data_json=json.dumps(
+        {"nw": d["nw"], "by_group": d["by_group"], "progress": d["progress"], "trend": d["trend"]}))
+
+
 # ---------------- movimientos ----------------
 @app.get("/movimientos", response_class=HTMLResponse)
 def tx_list(request: Request, db: Session = Depends(get_db), mes: str = "", cuenta: int = 0, categoria: int = 0,

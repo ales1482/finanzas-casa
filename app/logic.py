@@ -378,3 +378,102 @@ def parse_with_profile(rows, p) -> list[dict]:
         out.append({"row": i, "date": d, "description": desc, "amount": amt,
                     "key": import_key(p.account_id, d, amt, desc, seen[base])})
     return out
+
+
+# ---------------- dashboard ----------------
+def _is_savings_group(g) -> bool:
+    return "AHORRO" in norm(g.name)
+
+
+def income_total(db, start: date, end: date) -> int:
+    """Ingresos reales: depósitos sin categoría o con categoría de un grupo de ingresos (no reembolsos)."""
+    rate = usd_rate(db)
+    total = 0.0
+    q = (select(Transaction, Account.currency).join(Account, Account.id == Transaction.account_id)
+         .where(Transaction.kind == "ingreso", Transaction.date >= start, Transaction.date <= end))
+    for t, cur in db.execute(q):
+        if t.category is None or t.category.group.income:
+            total += t.amount * (rate if cur == "USD" else 1)
+    return int(round(total))
+
+
+def spending_by_group(db, start: date, end: date):
+    act = actual_by_category(db, start, end)
+    out = []
+    for g in db.scalars(select(CategoryGroup).where(CategoryGroup.income.is_(False)).order_by(CategoryGroup.sort)):
+        v = sum(act.get(c.id, 0) for c in g.categories)
+        out.append({"id": g.id, "name": g.name, "value": v, "savings": _is_savings_group(g)})
+    return out
+
+
+def balances_by_kind(db, upto: date):
+    bal = account_balances(db, upto)
+    res = defaultdict(lambda: {"DOP": 0, "USD": 0})
+    for a in db.scalars(select(Account).where(Account.archived.is_(False))):
+        v = bal.get(a.id, 0)
+        res["net"][a.currency] += v
+        if a.kind == "ahorro":
+            res["savings"][a.currency] += v
+        if a.kind in ("corriente", "nomina"):
+            res["liquid"][a.currency] += v
+        if a.kind == "tarjeta":
+            res["cards"][a.currency] += v
+    return res
+
+
+def dashboard_data(db, ym: str):
+    today_m = current_month()
+    projected = ym > today_m
+    om = opening_month(db)
+    sm = start_month(db)
+    ref_m = min(ym, today_m)
+    s, e = month_bounds(ym)
+    # KPIs (para meses proyectados: saldos de hoy)
+    kb = balances_by_kind(db, month_bounds(ref_m)[1] if ref_m < today_m else None)
+    planned = budget_amounts_for(db, ym)
+    groups = list(db.scalars(select(CategoryGroup).where(CategoryGroup.income.is_(False)).order_by(CategoryGroup.sort)))
+    sav_budget = sum(planned.get(c.id, 0) for g in groups if _is_savings_group(g) for c in g.categories)
+    bv = budget_view(db, ym)
+    if projected:
+        from .db import PayrollTemplate, PayrollLine
+        inc = sum(l.amount for l in db.scalars(select(PayrollLine).where(PayrollLine.kind == "ingreso")))
+        income = inc
+    else:
+        income = income_total(db, s, e)
+    # series históricas (desde el saldo inicial, máx. 24 meses)
+    hist = [m for m in months_between(max(om, shift_month(ref_m, -23)), ref_m)]
+    nw = {"labels": [], "DOP": [], "USD": [], "liqDOP": [], "liqUSD": []}
+    for m in hist:
+        b = balances_by_kind(db, month_bounds(m)[1] if m < today_m else None)
+        nw["labels"].append(("Inicial" if m == om else MESES[int(m[5:])][:3] + " " + m[2:4]))
+        nw["DOP"].append(b["net"]["DOP"]); nw["USD"].append(b["net"]["USD"])
+        nw["liqDOP"].append(b["liquid"]["DOP"]); nw["liqUSD"].append(b["liquid"]["USD"])
+    # gasto por grupo del mes (sin ahorros)
+    if projected:  # gasto proyectado = presupuesto de cada grupo
+        by_group = [{"name": g.name, "value": sum(planned.get(c.id, 0) for c in g.categories)}
+                    for g in groups if not _is_savings_group(g)]
+    else:
+        by_group = spending_by_group(db, s, e)
+        by_group = [g for g in by_group if not g["savings"]]
+    by_group = sorted([g for g in by_group if g["value"] > 0], key=lambda g: -g["value"])
+    # progreso del presupuesto por grupo
+    progress = [{"name": g["group"].name, "actual": g["actual"], "planned": g["planned"]}
+                for g in bv["groups"] if g["planned"] or g["actual"]]
+    # últimos 6 meses
+    last6 = [m for m in months_between(shift_month(ref_m, -5), ref_m) if m >= sm] or [ref_m]
+    trend = {"labels": [], "spent": [], "budget": [], "income": [], "saved": []}
+    for m in last6:
+        ms, me = month_bounds(m)
+        sg = spending_by_group(db, ms, me)
+        pl = budget_amounts_for(db, m)
+        trend["labels"].append(MESES[int(m[5:])][:3] + " " + m[2:4])
+        trend["spent"].append(sum(g["value"] for g in sg if not g["savings"]))
+        trend["saved"].append(sum(g["value"] for g in sg if g["savings"]))
+        trend["budget"].append(sum(pl.get(c.id, 0) for g in groups if not _is_savings_group(g) for c in g.categories))
+        trend["income"].append(income_total(db, ms, me))
+    spent_month = 0 if projected else sum(g["value"] for g in spending_by_group(db, s, e) if not g["savings"])
+    month_opts = [(m, month_label(m)) for m in reversed(months_between(sm if sm <= today_m else today_m, shift_month(today_m, 6)))]
+    return {"ym": ym, "projected": projected, "kb": kb, "sav_budget": sav_budget, "income": income,
+            "planned": bv["planned"], "actual": bv["actual"], "remaining": bv["planned"] - bv["actual"],
+            "spent_month": spent_month, "nw": nw, "by_group": by_group, "progress": progress, "trend": trend,
+            "month_opts": month_opts, "today_m": today_m}
