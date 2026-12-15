@@ -158,6 +158,7 @@ def catalogs(db):
     envelopes = list(db.scalars(select(Envelope).order_by(Envelope.account_id, Envelope.sort)))
     return {"accounts": accounts, "groups": groups, "envelopes": envelopes,
             "cats_flat": L.flat_categories(db), "rules_json": json.dumps(L.rules_json(db)),
+            "history_json": json.dumps(L.history_json(db)),
             "envelopes_json": json.dumps({a.id: [{"id": e.id, "name": e.name} for e in envelopes if e.account_id == a.id]
                                           for a in accounts}),
             "currency_json": json.dumps({a.id: a.currency for a in accounts})}

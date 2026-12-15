@@ -42,9 +42,9 @@
 {% endblock %}
 {% block scripts %}
 <script>
-const ENV = {{ envelopes_json|safe }}, CUR = {{ currency_json|safe }}, RULES = {{ rules_json|safe }};
+const ENV = {{ envelopes_json|safe }}, CUR = {{ currency_json|safe }}, RULES = {{ rules_json|safe }}, HIST = {{ history_json|safe }};
 txForm(ENV, CUR);
-ruleAuto(document.getElementById('desc'), document.getElementById('cat'), RULES, document.getElementById('rulehint'), {{ 'true' if t.category_id else 'false' }});
+ruleAuto(document.getElementById('desc'), document.getElementById('cat'), RULES, document.getElementById('rulehint'), {{ 'true' if t.category_id else 'false' }}, HIST);
 document.getElementById('txform').addEventListener('submit', e => {
   const kind = document.querySelector('input[name=kind]:checked').value;
   if (e.submitter && e.submitter.name === 'borrar') return;

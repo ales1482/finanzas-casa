@@ -35,17 +35,48 @@ document.addEventListener('focusout', e => {
   if (!isNaN(n)) { el.value = fmtNum(n); el.dispatchEvent(new Event('input', {bubbles: true})); }
 });
 
-// Reglas en vivo: al escribir la descripción se elige la categoría
-function normTxt(s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
-function ruleFor(rules, desc) { const d = normTxt(desc); return rules.find(r => r.k && d.includes(r.k)); }
-function ruleAuto(descEl, catEl, rules, hintEl, locked) {
+// Reglas en vivo: al escribir la descripción se elige la categoría (también con coincidencias parciales)
+function normTxt(s) { return (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
+function wordsOf(s) { return normTxt(s).split(/[^A-Z0-9]+/).filter(w => w.length >= 4); }
+function lev(a, b) {
+  const m = a.length, n = b.length, d = Array.from({length: m + 1}, (_, i) => [i]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[m][n];
+}
+function similar(a, b) {
+  if (a.startsWith(b) || b.startsWith(a)) return true;
+  if (Math.min(a.length, b.length) < 5) return false;
+  return 1 - lev(a, b) / Math.max(a.length, b.length) >= 0.8;
+}
+function matchScore(desc, kw) {
+  const d = normTxt(desc), k = normTxt(kw);
+  if (!d || !k) return 0;
+  if (d.includes(k)) return 1;
+  if (d.length >= 4 && k.includes(d)) return 0.9;
+  if (d.replace(/ /g, '').includes(k.replace(/ /g, ''))) return 0.9;
+  const kws = wordsOf(k).length ? wordsOf(k) : [k.replace(/ /g, '')];
+  for (const dw of wordsOf(d)) for (const w of kws) if (w.length >= 4 && similar(dw, w)) return 0.8;
+  return 0;
+}
+function bestMatch(list, desc) {
+  let best = null, bs = 0;
+  for (const r of list) { const s = matchScore(desc, r.kw); if (s > bs) { best = r; bs = s; if (s === 1) break; } }
+  return best ? {r: best, s: bs} : null;
+}
+function ruleFor(rules, desc) { const m = bestMatch(rules, desc); return m && m.r; }
+function ruleAuto(descEl, catEl, rules, hintEl, locked, hist) {
   if (!descEl || !catEl) return;
   let manual = locked;
-  catEl.addEventListener('change', () => { manual = !!catEl.value; });
+  const base = 'Se elige sola según tus reglas y lo que ya registraste.';
+  if (hintEl && !locked) hintEl.textContent = base;
+  catEl.addEventListener('change', () => { manual = !!catEl.value; if (hintEl) hintEl.textContent = manual ? 'Categoría elegida a mano.' : base; });
   descEl.addEventListener('input', () => {
     if (manual) return;
-    const r = ruleFor(rules, descEl.value);
-    catEl.value = r ? r.c : '';
-    if (hintEl) hintEl.textContent = r ? `Categoría elegida por la regla «${r.kw}». Puedes cambiarla.` : 'Se elige sola según las reglas al escribir la descripción.';
+    const a = bestMatch(rules, descEl.value), b = bestMatch(hist || [], descEl.value);
+    const pick = a && (!b || a.s >= b.s) ? {m: a, how: 'la regla'} : (b ? {m: b, how: 'un movimiento anterior'} : null);
+    catEl.value = pick ? pick.m.r.c : '';
+    if (hintEl) hintEl.textContent = pick ? `Categoría elegida por ${pick.how} «${pick.m.r.kw}». Puedes cambiarla.` : base;
   });
 }

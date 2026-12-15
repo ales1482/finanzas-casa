@@ -262,6 +262,22 @@ def rules_json(db) -> list:
     return [{"k": norm(r.keyword), "c": r.category_id, "kw": r.keyword} for r in active_rules(db)]
 
 
+def history_json(db, limit=800) -> list:
+    """Lo que ya registraste: descripción -> categoría más usada (para sugerir sin regla)."""
+    counts = defaultdict(lambda: defaultdict(int))
+    label = {}
+    q = (select(Transaction.description, Transaction.payee, Transaction.category_id)
+         .where(Transaction.category_id.is_not(None), Transaction.kind != "transferencia")
+         .order_by(Transaction.id.desc()).limit(4000))
+    for desc, payee, cid in db.execute(q):
+        key = norm(payee or desc)
+        if len(key) >= 3:
+            counts[key][cid] += 1
+            label.setdefault(key, payee or desc)
+    out = [{"k": k, "c": max(v, key=v.get), "kw": label[k]} for k, v in counts.items()]
+    return out[:limit]
+
+
 def flat_categories(db) -> list:
     cats = db.scalars(select(Category).where(Category.archived.is_(False)))
     return sorted(cats, key=lambda c: norm(c.name))
@@ -279,12 +295,49 @@ def clean_payee(desc: str) -> str:
     return s[:150]
 
 
+def _words(s: str) -> list[str]:
+    return [w for w in re.split(r"[^A-Z0-9]+", norm(s)) if len(w) >= 4]
+
+
+def _similar(a: str, b: str) -> bool:
+    if a.startswith(b) or b.startswith(a):
+        return True
+    if min(len(a), len(b)) < 5:
+        return False
+    import difflib
+    return difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+
+
+def match_score(description: str, keyword: str) -> float:
+    """1 = la descripción contiene la palabra clave; 0.9 = escribiste parte de ella (POPEYE ~ POPEYES);
+    0.8 = alguna palabra se parece (PEDIDOS YA ~ PEDIDOSYA, errores pequeños). 0 = no coincide."""
+    d, k = norm(description), norm(keyword)
+    if not d or not k:
+        return 0
+    if k in d:
+        return 1
+    if len(d) >= 4 and d in k:
+        return 0.9
+    if d.replace(" ", "") and k.replace(" ", "") in d.replace(" ", ""):
+        return 0.9
+    for dw in _words(d):
+        for kw in _words(k) or [k.replace(" ", "")]:
+            if len(kw) >= 4 and _similar(dw, kw):
+                return 0.8
+    return 0
+
+
 def find_rule(rules: list[Rule], description: str) -> Rule | None:
-    d = norm(description)
+    best, best_s = None, 0
     for r in rules:
-        if r.active and norm(r.keyword) in d:
-            return r
-    return None
+        if not r.active:
+            continue
+        sc = match_score(description, r.keyword)
+        if sc > best_s:
+            best, best_s = r, sc
+            if sc == 1:
+                break
+    return best
 
 
 def active_rules(db):
