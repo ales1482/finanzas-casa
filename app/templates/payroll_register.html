@@ -5,6 +5,7 @@
 <div class="usdbox" style="display:none">
   <span class="xs muted">Tasa</span><input name="rate_{{key}}" class="lrate num" value="{{ rate_val }}" inputmode="decimal">
   <span class="xs muted">=&nbsp;US$</span><input name="usd_{{key}}" class="usd num" inputmode="decimal">
+  <input type="hidden" name="lead_{{key}}" class="lead" value="dop">
 </div>
 <div class="cardbal xs"></div>
 {% endmacro %}
@@ -78,7 +79,7 @@
 <div class="card" style="margin-top:14px">
   <label style="font-weight:400"><input type="checkbox" name="update_template" checked> Guardar estos montos, destinos, categorías y tasas en la plantilla para la próxima quincena</label>
   <p class="xs muted" style="margin:8px 0 0">Marca <b>Hecho</b> en cada concepto cuando lo hagas en la app del banco. Solo se puede registrar la quincena cuando todos los conceptos incluidos están hechos.
-    En los pagos a cuentas en dólares, el monto sale en RD$ y llega en US$ según la tasa de esa línea.</p>
+    En los pagos a cuentas en dólares puedes escribir el monto en RD$ (se calculan los US$) o el monto en US$ (se calculan los RD$), siempre con la tasa de esa línea. El que se calcula solo aparece en gris.</p>
   {% if reg %}<label style="font-weight:400;margin-top:10px;color:var(--over)"><input type="checkbox" name="force" id="force"> Registrar otra vez de todas formas (ya existe un registro de esta quincena)</label>{% endif %}
   <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <button class="btn primary" id="regbtn">Registrar quincena</button>
@@ -94,15 +95,25 @@
 const f = document.getElementById('pf');
 const DRAFT = {{ draft|safe }}, REG = {{ 'true' if reg else 'false' }};
 const num = s => parseFloat(String(s || '0').replace(/,/g, '')) || 0;
+// tasas: acepta 62.35 o 62,35
+const rateNum = s => { let x = String(s || '').replace(/[^\d,.]/g, ''); if (x.includes(',') && !x.includes('.')) x = x.replace(',', '.'); else x = x.replace(/,/g, ''); return parseFloat(x) || 0; };
 function lineKind(r) {
   const d = r.querySelector('.dest');
   if (!d) return r.dataset.kind;
   return d.value === 'gasto' ? 'gasto' : (d.value === 'ingreso' ? 'ingreso' : 'transferencia');
 }
+// Conversión RD$ <-> US$. "lead" dice qué escribiste tú: 'dop' (pesos, se calcula US$) o 'usd' (dólares, se calculan los pesos).
 function usdFrom(r) {
   const u = r.querySelector('.usd'); if (!u || r.querySelector('.usdbox').style.display === 'none') return;
-  const v = num(r.querySelector('.amt').value), rt = num(r.querySelector('.lrate').value);
-  u.value = rt ? fmtNum(v / rt) : '';
+  const a = r.querySelector('.amt'), lead = r.querySelector('.lead').value, rt = rateNum(r.querySelector('.lrate').value);
+  if (lead === 'usd') {
+    const uv = num(u.value);
+    if (uv > 0 && rt > 0) a.value = fmtNum(Math.round(uv * rt * 100) / 100);
+  } else {
+    const v = num(a.value);
+    u.value = rt > 0 && v ? fmtNum(v / rt) : '';
+  }
+  a.classList.toggle('calc', lead === 'usd'); u.classList.toggle('calc', lead !== 'usd');
 }
 function syncRow(r) {
   const d = r.querySelector('.dest'), box = r.querySelector('.usdbox'), cb = r.querySelector('.cardbal');
@@ -117,13 +128,19 @@ function syncRow(r) {
     } else { cb.style.display = 'none'; cb.innerHTML = ''; }
   }
 }
+function markRate(r) {  // tasa vacía o en 0: se resalta en rojo
+  const lr = r.querySelector('.lrate'); if (!lr) return;
+  const bad = rateNum(lr.value) <= 0; lr.style.borderColor = bad ? 'var(--over)' : ''; lr.title = bad ? 'Escribe la tasa (RD$ por US$)' : '';
+}
 function setupRow(r) {
   const d = r.querySelector('.dest');
   if (d) d.addEventListener('change', () => { syncRow(r); usdFrom(r); });
-  r.querySelector('.amt').addEventListener('input', () => usdFrom(r));
-  const lr = r.querySelector('.lrate'); if (lr) lr.addEventListener('input', () => usdFrom(r));
+  const lead = r.querySelector('.lead');
+  r.querySelector('.amt').addEventListener('input', () => { if (lead) lead.value = 'dop'; usdFrom(r); });
+  const lr = r.querySelector('.lrate'); if (lr) lr.addEventListener('input', () => { usdFrom(r); markRate(r); });
   const u = r.querySelector('.usd');
-  if (u) u.addEventListener('input', e => { const uv = num(e.target.value), v = num(r.querySelector('.amt').value); if (uv) lr.value = (v / uv).toFixed(4); });
+  if (u) u.addEventListener('input', () => { lead.value = 'usd'; usdFrom(r); });
+  markRate(r);
   syncRow(r);
 }
 let nk = 0;
@@ -151,7 +168,7 @@ function restore(d) {
     if (el.type === 'checkbox') el.checked = !!d[el.name];
     else if (el.name in d) el.value = el.name.startsWith('desc_') && typeof smartTitle === 'function' ? smartTitle(d[el.name]) : d[el.name];
   });
-  document.querySelectorAll('.pl').forEach(syncRow);
+  document.querySelectorAll('.pl').forEach(r => { syncRow(r); markRate(r); usdFrom(r); });
 }
 document.querySelectorAll('.pl').forEach(setupRow);
 if (DRAFT) restore(DRAFT); else document.querySelectorAll('.pl').forEach(usdFrom);
@@ -200,6 +217,9 @@ f.addEventListener('submit', e => {
     if (!r.querySelector('.inc').checked || !num(r.querySelector('.amt').value)) return;
     if (lineKind(r) === 'gasto' && !r.querySelector('.cat').value) sin.push(r.querySelector('.concept').value || 'línea nueva');
   });
+  const badRate = [...document.querySelectorAll('.pl')].filter(r => r.querySelector('.inc').checked && num(r.querySelector('.amt').value)
+      && r.querySelector('.usdbox') && r.querySelector('.usdbox').style.display !== 'none' && rateNum(r.querySelector('.lrate').value) <= 0);
+  if (badRate.length) { alert('Falta la tasa en: ' + badRate.map(r => r.querySelector('.concept').value).join(', ')); e.preventDefault(); return; }
   if (sin.length && !confirm('Estos gastos no tienen categoría y no contarán en el presupuesto:\n\n• ' + sin.join('\n• ') + '\n\n¿Registrar así?')) { e.preventDefault(); return; }
   clearTimeout(st); dirty = false;
 });

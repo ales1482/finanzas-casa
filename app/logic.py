@@ -17,8 +17,8 @@ def to_cents(text) -> int:
         return 0
     if isinstance(text, (int, float)):
         return int(round(float(text) * 100))
-    s = str(text).strip().replace("RD$", "").replace("US$", "").replace("$", "").replace(" ", "")
-    if not s:
+    s = re.sub(r"[^\d,.()\-]", "", str(text).replace("\xa0", ""))
+    if not s or not re.search(r"\d", s):
         return 0
     neg = s.startswith("-") or (s.startswith("(") and s.endswith(")"))
     s = s.strip("-()")
@@ -32,6 +32,25 @@ def to_cents(text) -> int:
         s = s.replace(",", ".") if len(parts[-1]) in (1, 2) and len(parts) == 2 else s.replace(",", "")
     v = int(round(float(s) * 100))
     return -v if neg else v
+
+
+def parse_rate(text, default=None):
+    """Tasa de cambio tolerante: '62.35', '62,35', ' 62.3506 ', 'RD$62.35' -> 62.35. Si no se entiende, default."""
+    s = re.sub(r"[^\d,.]", "", str(text or ""))
+    if not s:
+        return default
+    if "," in s and "." in s:
+        s = s.replace(",", "") if s.rfind(".") > s.rfind(",") else s.replace(".", "").replace(",", ".")
+    else:
+        s = s.replace(",", ".")
+    if s.count(".") > 1:  # '62.35.' o '62..35'
+        head, _, tail = s.rpartition(".")
+        s = head.replace(".", "") + "." + tail if tail else head.replace(".", "", head.count(".") - 1)
+    try:
+        v = float(s.strip("."))
+        return v if v > 0 else default
+    except ValueError:
+        return default
 
 
 def money(cents, currency="DOP", sign=False, symbol=True) -> str:
@@ -192,7 +211,7 @@ def actual_by_category(db, start: date, end: date) -> dict[int, int]:
 
 def usd_rate(db) -> float:
     try:
-        return float(get_setting(db, "usd_rate", "60") or 60)
+        return parse_rate(get_setting(db, "usd_rate", "60"), 60.0)
     except ValueError:
         return 60.0
 

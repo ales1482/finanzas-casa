@@ -101,6 +101,20 @@ async def auth_guard(request: Request, call_next):
     return await call_next(request)
 
 
+@app.exception_handler(Exception)
+async def friendly_error(request: Request, exc: Exception):
+    import logging, traceback
+    logging.getLogger("finanzas").error("Error en %s %s\n%s", request.method, request.url.path, traceback.format_exc())
+    detail = f"{type(exc).__name__}: {exc}"
+    html = f"""<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+<link rel=stylesheet href="/static/style.css"><main style="max-width:560px;margin:10vh auto;padding:16px">
+<div class=card><h1 style="font-size:20px">Algo salió mal</h1>
+<p>No se guardó nada de esta operación. Si estabas en una quincena, tu avance sigue guardado.</p>
+<p class="small muted">Detalle para soporte:</p><pre style="white-space:pre-wrap;font-size:12px;background:#f1f0ec;padding:10px;border-radius:8px">{detail[:500]}</pre>
+<a class="btn primary" href="javascript:history.back()">Volver</a> <a class="btn" href="/">Inicio</a></div></main>"""
+    return HTMLResponse(html, status_code=500)
+
+
 # se agrega después para que envuelva al guardián (la sesión debe existir antes)
 app.add_middleware(SessionMiddleware, secret_key=_secret(), max_age=60 * 60 * 24 * 60, same_site="lax")
 
@@ -909,7 +923,11 @@ def parse_dest(db, v: str):
 async def payroll_register(request: Request, pid: int, db: Session = Depends(get_db)):
     t = db.get(PayrollTemplate, pid)
     f = await request.form(max_fields=100000)
-    d = date.fromisoformat(f["date"])
+    try:
+        d = date.fromisoformat((f.get("date") or "").strip())
+    except ValueError:
+        flash(request, "La fecha de la quincena no es válida. Revísala e intenta de nuevo.")
+        return go(f"/nomina/{pid}/registrar?mes={f.get('mes') or ''}")
     ym = f.get("mes") or d.strftime("%Y-%m")
     back = f"/nomina/{pid}/registrar?mes={ym}"
     if registered_batch(db, pid, ym) and not f.get("force"):
@@ -923,7 +941,7 @@ async def payroll_register(request: Request, pid: int, db: Session = Depends(get
     if pend:
         flash(request, "Falta marcar como hecho en el banco: " + ", ".join(pend[:6]) + ("…" if len(pend) > 6 else ""))
         return go(back)
-    rate = float((f.get("rate") or "").replace(",", "") or L.usd_rate(db))
+    rate = L.parse_rate(f.get("rate"), L.usd_rate(db))
     batch = f"nom-{pid}-{ym}-{d.strftime('%d')}-{uuid.uuid4().hex[:4]}"
     who = request.session["user"]["name"]
     save = bool(f.get("update_template"))
@@ -941,7 +959,7 @@ async def payroll_register(request: Request, pid: int, db: Session = Depends(get
             tx.kind, tx.account_id, tx.amount = "transferencia", t.account_id, -amt
             tx.to_account_id, tx.to_envelope_id = acc_id, env_id
             if db.get(Account, acc_id).currency == "USD":
-                lrate = float((f.get(f"rate_{key}") or "").replace(",", "") or rate)
+                lrate = L.parse_rate(f.get(f"rate_{key}"), rate)
                 usd = abs(L.to_cents(f.get(f"usd_{key}"))) if f.get(f"usd_{key}") else 0
                 tx.to_amount = usd or int(round(amt / lrate))
                 if tx.to_amount:
@@ -1043,7 +1061,7 @@ async def payroll_save(request: Request, db: Session = Depends(get_db)):
         line.to_account_id = int(f[f"acc_{key}"]) if f.get(f"acc_{key}") else None
         line.to_envelope_id = int(f[f"env_{key}"]) if f.get(f"env_{key}") else None
         r = (f.get(f"rate_{key}") or "").replace(",", "").strip()
-        line.rate = float(r) if r else None
+        line.rate = L.parse_rate(r)
     db.commit()
     flash(request, "Plantilla guardada.")
     return go(f"/nomina/{t.id}/editar")
