@@ -26,21 +26,62 @@ def _header(ws, row):
 
 
 def _lists(wb, accounts, categories):
-    ws = wb.create_sheet("Listas")
+    """Hoja oculta con las cuentas y categorías de la app. Las listas desplegables usan nombres dinámicos
+    (CuentasApp / CategoriasApp), así que al actualizar la hoja crecen o se achican solas."""
+    from openpyxl.workbook.defined_name import DefinedName
+    ws = wb["Listas"] if "Listas" in wb.sheetnames else wb.create_sheet("Listas")
+    ws.delete_rows(1, ws.max_row + 1)
     ws["A1"], ws["B1"] = "Cuentas", "Categorías"
     for i, a in enumerate(accounts, start=2):
         ws.cell(i, 1, a)
     for i, c in enumerate(categories, start=2):
         ws.cell(i, 2, c)
     ws.sheet_state = "hidden"
-    return f"=Listas!$A$2:$A${len(accounts) + 1}", f"=Listas!$B$2:$B${len(categories) + 1}"
+    for name, col in (("CuentasApp", "A"), ("CategoriasApp", "B")):
+        ref = f"OFFSET(Listas!${col}$2,0,0,MAX(1,COUNTA(Listas!${col}:${col})-1),1)"
+        if name in wb.defined_names:
+            del wb.defined_names[name]
+        wb.defined_names[name] = DefinedName(name, attr_text=ref)
+    return "=CuentasApp", "=CategoriasApp"
+
+
+def refresh_lists(data: bytes, accounts, categories, keep_vba: bool) -> bytes:
+    """Devuelve el mismo libro del usuario con las listas de cuentas y categorías al día."""
+    import io
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(data), keep_vba=keep_vba)
+    _lists(wb, accounts, categories)
+    # libros hechos antes: sus validaciones apuntaban a rangos fijos; pasarlas a los nombres dinámicos
+    for ws in wb.worksheets:
+        for dv in ws.data_validations.dataValidation:
+            f = dv.formula1 or ""
+            if "Listas!$A$" in f:
+                dv.formula1 = "=CuentasApp"
+            elif "Listas!$B$" in f:
+                dv.formula1 = "=CategoriasApp"
+    wb.calculation.fullCalcOnLoad = True
+    out = io.BytesIO(); wb.save(out)
+    return out.getvalue()
+
+
+def _check_column(ws, first, last, col=8):
+    """Columna 'Revisión': avisa si la cuenta o la categoría no existen (por ejemplo, si se pegaron)."""
+    c = ws.cell(first - 1, col, "Revisión")
+    c.fill, c.font = HEAD, WHITE_B
+    ws.column_dimensions[get_column_letter(col)].width = 30
+    for r in range(first, last + 1):
+        ws.cell(r, col, f'=IF(B{r}="","",IF(AND(E{r}<>"",COUNTIF(CuentasApp,E{r})=0),"⚠ cuenta no existe",'
+                        f'IF(AND(F{r}<>"",COUNTIF(CategoriasApp,F{r})=0),"⚠ categoría no existe","")))')
+        ws.cell(r, col).font = Font(color="B91C1C", bold=True)
 
 
 def _validations(ws, first, last, acc_ref, cat_ref, acc_col="E", cat_col="F", date_col="A"):
     dv_a = DataValidation(type="list", formula1=acc_ref, allow_blank=True, showErrorMessage=True,
                           errorTitle="Cuenta", error="Elige una cuenta de la lista.")
-    dv_c = DataValidation(type="list", formula1=cat_ref, allow_blank=True, showErrorMessage=True,
-                          errorTitle="Categoría", error="Elige una categoría de la lista o déjala vacía.")
+    dv_c = DataValidation(type="list", formula1=cat_ref, allow_blank=True, showErrorMessage=True, errorStyle="stop",
+                          errorTitle="Categoría", error="Esa categoría no existe en la app. Elige una de la lista o déjala vacía.",
+                          showInputMessage=True, promptTitle="Categoría (opcional)",
+                          prompt="Elige de la lista. Si la dejas vacía, la app la sugiere con tus reglas.")
     ws.add_data_validation(dv_a); ws.add_data_validation(dv_c)
     dv_a.add(f"{acc_col}{first}:{acc_col}{last}")
     dv_c.add(f"{cat_col}{first}:{cat_col}{last}")
@@ -65,6 +106,7 @@ def add_manual_sheet(wb, acc_ref, cat_ref, rows=500, index=None):
         for c in (1, 2, 3, 5, 6, 7):
             ws.cell(r, c).fill = INPUT if c in (1, 2, 3, 5) else PatternFill()
     _validations(ws, 5, 4 + rows, acc_ref, cat_ref)
+    _check_column(ws, 5, 4 + rows)
     return ws
 
 
@@ -81,7 +123,8 @@ def add_bank_sheets(wb, acc_ref, cat_ref, mapping, rows=1500, fixed="Fixed data"
         cs.cell(i, 1, lab); cs.cell(i, 2, acc)
     for i in range(4, 41):
         cs.cell(i, 1).fill = INPUT; cs.cell(i, 2).fill = INPUT
-    dv = DataValidation(type="list", formula1=acc_ref, allow_blank=True)
+    dv = DataValidation(type="list", formula1=acc_ref, allow_blank=True, showErrorMessage=True,
+                        errorTitle="Cuenta", error="Esa cuenta no existe en la app. Elige una de la lista.")
     cs.add_data_validation(dv); dv.add("B4:B40")
     cs["D3"] = "No importa mayúsculas ni espacios. Si una fila no tiene etiqueta, se usa la cuenta por defecto de la hoja «Para la app»."
     cs["D3"].alignment = Alignment(wrap_text=True, vertical="top"); cs.column_dimensions["D"].width = 50
@@ -113,33 +156,41 @@ def add_bank_sheets(wb, acc_ref, cat_ref, mapping, rows=1500, fixed="Fixed data"
         ws.cell(r, 5, f'=IF({b}="","",IFERROR(VLOOKUP(UPPER(TRIM({F}$E{m})),Cuentas!$A$4:$B$40,2,FALSE),'
                       f'IF(D{r}="USD",$E$2,$C$2)))')
     _validations(ws, 5, 4 + rows, acc_ref, cat_ref, acc_col="Z", date_col=None)  # cuenta viene de fórmula
+    _check_column(ws, 5, 4 + rows)
     return ws
 
 
 def add_instructions(wb, bank: bool):
     ws = wb.create_sheet("Instrucciones", 0)
     ws.column_dimensions["A"].width = 110
+    B = Font(bold=True, size=12)
     lines = [("Carga masiva de movimientos · Finanzas de la Casa", Font(bold=True, size=15, color=GREEN))]
     if bank:
         lines += [
-            ("", None), ("A) Movimientos de la tarjeta copiados de la página del banco", Font(bold=True, size=12)),
+            ("", None), ("A) Movimientos de la tarjeta copiados de la página del banco", B),
             ("1. Copia los movimientos de la web del banco y pégalos en la hoja «raw data» desde la fila 2 (con encabezado).", None),
-            ("2. Ejecuta la macro LimpiarTransacciones (Vista › Macros). Los movimientos nuevos pasan a «Fixed data».", None),
-            ("3. En «Fixed data», escribe en la columna E de qué tarjeta son (ej. Amex DOP, Visa USD), como ya lo haces.", None),
+            ("2. Ejecuta la macro LimpiarTransacciones (Vista › Macros › Ver macros › Ejecutar). Los movimientos nuevos pasan a «Fixed data».", None),
+            ("3. En «Fixed data», escribe en la columna E de qué tarjeta son (Amex DOP, Amex USD, Visa DOP, Visa USD…).", None),
             ("4. La hoja «Para la app» se llena sola: convierte la fecha y asigna la cuenta según la hoja «Cuentas».", None),
-            ("   Si quieres, elige la categoría en la columna F; si la dejas vacía, la app la sugiere con tus reglas.", None),
+            ("5. Opcional: elige la categoría en la columna F de «Para la app» (solo acepta categorías de la lista).", None),
+            ("   Si la dejas vacía, la app la sugiere con tus reglas y con lo que ya registraste.", None),
         ]
     lines += [
-        ("", None), (("B" if bank else "A") + ") Movimientos escritos a mano (efectivo, otras cuentas…)", Font(bold=True, size=12)),
-        ("Usa la hoja «Carga manual»: una fila por movimiento, eligiendo la cuenta y (opcional) la categoría de las listas.", None),
-        ("", None), ("Cómo va el monto", Font(bold=True, size=12)),
+        ("", None), (("B" if bank else "A") + ") Movimientos escritos a mano (efectivo, otras cuentas…)", B),
+        ("Usa la hoja «Carga manual»: una fila por movimiento. Cuenta y categoría solo aceptan valores de las listas.", None),
+        ("", None), ("Cómo va el monto", B),
         ("• Positivo = sale dinero: compra, gasto, pago.   • Negativo = entra dinero: ingreso, devolución, pago recibido en la tarjeta.", None),
-        ("• Es igual a como lo muestra el estado de la tarjeta. Las cuentas y tarjetas en US$ van en dólares.", None),
-        ("", None), ("Subir a la app", Font(bold=True, size=12)),
-        ("1. Guarda el archivo (Ctrl+S). Si lo abriste en otra app que no sea Excel, ábrelo y guárdalo en Excel antes de subirlo.", None),
-        ("2. En la app: Importar › Carga masiva desde Excel › elige este archivo.", None),
-        ("3. Revisa la vista previa: los duplicados y los movimientos anteriores al saldo inicial salen desmarcados.", None),
+        ("• Igual que en el estado de la tarjeta. Las cuentas y tarjetas en US$ van en dólares.", None),
+        ("", None), ("Revisión antes de subir", B),
+        ("La columna H «Revisión» avisa en rojo si una cuenta o categoría no existe (por ejemplo, si la pegaste de otro lado). Corrígela o déjala vacía.", None),
+        ("", None), ("Subir a la app", B),
+        ("1. Guarda el archivo en Excel (Ctrl+S).", None),
+        ("2. En la app: Importar › Carga masiva desde Excel › Elegir archivo › Ver vista previa.", None),
+        ("3. Revisa la vista previa: puedes cambiar la categoría de cualquier fila. Las categorías que no existen salen en rojo.", None),
+        ("   Los duplicados y los movimientos anteriores al saldo inicial salen desmarcados. Luego pulsa «Importar seleccionados».", None),
         ("   Puedes subir el mismo archivo varias veces: lo que ya está en la app no se duplica.", None),
+        ("", None), ("Si cambias categorías o cuentas en la app", B),
+        ("En la app: Importar › «Actualiza las listas de tu Excel» › sube este archivo y descarga la versión con las listas al día (conserva tu macro y tus datos).", None),
     ]
     for i, (t, f) in enumerate(lines, start=1):
         c = ws.cell(i, 1, t)

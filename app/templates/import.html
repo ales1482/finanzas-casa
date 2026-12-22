@@ -9,6 +9,13 @@
     <div><input type="file" name="file" accept=".xlsx,.xlsm" required></div>
     <div style="flex:none"><button class="btn primary">Ver vista previa</button></div>
   </form>
+  <details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">¿Cambiaste categorías o cuentas en la app? Actualiza las listas de tu Excel</summary>
+    <form method="post" action="/importar/actualizar-listas" enctype="multipart/form-data" class="row wrap-m" style="align-items:end;margin-top:8px">
+      <div><input type="file" name="file" accept=".xlsx,.xlsm" required></div>
+      <div style="flex:none"><button class="btn">Descargar mi archivo con las listas al día</button></div>
+    </form>
+    <p class="xs muted">Sube tu archivo y te lo devuelvo igual (con tu macro y tus datos), solo con las listas de cuentas y categorías actualizadas. Guárdalo encima del anterior.</p>
+  </details>
 </div>
 <h2>Extracto de una sola cuenta (CSV o Excel del banco)</h2>
 <div class="grid g2" style="align-items:start">

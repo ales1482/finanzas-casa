@@ -2,7 +2,7 @@
 {% from "_macros.html" import cat_flat %}
 {% block content %}
 <div class="top"><div><div class="muted small"><a href="/importar">Importar</a> · {{ filename }}</div><h1>Carga masiva · vista previa</h1>
-  <div class="small muted">{{ n_ok }} listos · {{ n_dup }} parecen duplicados (desmarcados) · {{ n_err }} con problemas (no se importan)</div></div></div>
+  <div class="small muted">{% set nbad = rows|selectattr('warn')|list|length %}{% if nbad %}<b style="color:#b91c1c">{{ nbad }} con categoría que no existe en la app (elige una abajo)</b> · {% endif %}{{ n_ok }} listos · {{ n_dup }} parecen duplicados (desmarcados) · {{ n_err }} con problemas (no se importan)</div></div></div>
 <form method="post" action="/importar/masiva/confirmar" id="bulkf">
 <div class="card scroll">
 <table class="tight small">
@@ -23,7 +23,8 @@
       {% if r.warn %}<div><span class="pill warn">{{ r.warn }}</span></div>{% endif %}</td>
     <td>{{ r.acc.name if r.acc else r.account }}{% if r.env %} · {{ r.env.name }}{% endif %}</td>
     <td class="right num {{ 'neg' if (r.amount or 0) < 0 else 'pos' }}">{% if r.amount is not none and r.acc %}{{ r.amount|money(r.acc.currency, sign=True) }}{% elif r.amount is not none %}{{ r.amount|money(symbol=False) }}{% endif %}</td>
-    <td style="min-width:190px">{% if not r.error %}{{ cat_flat(cats_flat, r.category_id, 'cat_' ~ i, 'Sin categoría', 'class=cat') }}{% endif %}</td>
+    <td style="min-width:190px">{% if not r.error %}{{ cat_flat(cats_flat, r.category_id, 'cat_' ~ i, 'Sin categoría', 'class=cat' ~ (' style="border-color:#b91c1c"' if r.warn else '')) }}
+      {% if r.warn %}<div class="xs" style="color:#b91c1c">En el Excel: «{{ r.category }}» · elige una</div>{% endif %}{% endif %}</td>
     <td class="xs muted">{{ r.sheet }} · {{ r.row }}</td>
   </tr>
   {% endfor %}

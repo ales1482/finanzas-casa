@@ -810,6 +810,21 @@ def bulk_template(db: Session = Depends(get_db)):
     return FileResponse(path, filename="Carga_masiva_movimientos.xlsx")
 
 
+@app.post("/importar/actualizar-listas")
+async def bulk_refresh_lists(request: Request, db: Session = Depends(get_db), file: UploadFile = File(...)):
+    from .template_xlsx import refresh_lists, names_from_db
+    name = file.filename or "Carga_masiva.xlsx"
+    try:
+        out = refresh_lists(await file.read(), *names_from_db(db), keep_vba=name.lower().endswith(".xlsm"))
+    except Exception as e:
+        flash(request, f"No pude actualizar el archivo: {e}")
+        return go("/importar")
+    media = "application/vnd.ms-excel.sheet.macroEnabled.12" if name.lower().endswith(".xlsm") else \
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return StreamingResponse(iter([out]), media_type=media,
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.post("/importar/perfil/borrar")
 def import_profile_delete(request: Request, db: Session = Depends(get_db), id: int = Form(...)):
     db.delete(db.get(ImportProfile, id)); db.commit()
