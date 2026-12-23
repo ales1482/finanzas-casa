@@ -14,12 +14,12 @@
     <input class="amount-input num" name="amount" inputmode="decimal" placeholder="0.00" value="{{ (t.amount|abs)|plain if t.amount else '' }}" required autofocus></div>
   <div class="row wrap-m">
     <div class="field"><label>Fecha</label><input type="date" name="date" value="{{ t.date }}" required></div>
-    <div class="field"><label id="acclabel">Cuenta</label>{{ acc_select(accounts, t.account_id, 'account_id', attrs='id=acc') }}</div>
+    <div class="field"><label id="acclabel">Cuenta</label>{{ acc_select(accounts, t.account_id, 'account_id', attrs='id=acc') }}<div class="cardbal xs" id="accbal"></div></div>
   </div>
   <div class="field" id="envbox"><label>Sobre</label><select name="envelope_id" id="env" data-selected="{{ t.envelope_id or '' }}"></select></div>
   <div id="xfer">
     <div class="row wrap-m">
-      <div class="field"><label>Cuenta destino</label>{{ acc_select(accounts, t.to_account_id, 'to_account_id', 'Elegir…', attrs='id=toacc') }}</div>
+      <div class="field"><label>Cuenta destino</label>{{ acc_select(accounts, t.to_account_id, 'to_account_id', 'Elegir…', attrs='id=toacc') }}<div class="cardbal xs" id="toaccbal"></div></div>
       <div class="field" id="toenvbox"><label>Sobre destino</label><select name="to_envelope_id" id="toenv" data-selected="{{ t.to_envelope_id or '' }}"></select></div>
     </div>
     <div class="field" id="toamtbox"><label>Monto que llega <span class="muted" id="tocur"></span></label>
@@ -44,6 +44,19 @@
 <script>
 const ENV = {{ envelopes_json|safe }}, CUR = {{ currency_json|safe }}, RULES = {{ rules_json|safe }}, HIST = {{ history_json|safe }};
 txForm(ENV, CUR);
+// balance de la tarjeta elegida (como referencia, igual que en Nómina)
+const CARDBAL = {{ cardbal_json|safe }};
+function showCardBal(sel, box) {
+  const x = CARDBAL[sel.value];
+  if (!x) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const v = x.b / 100, sym = x.c === 'USD' ? 'US$' : 'RD$';
+  box.innerHTML = `Balance: <b style="color:${v < 0 ? 'var(--over)' : 'var(--pos)'}">${v < 0 ? '-' : ''}${sym}${fmtNum(Math.abs(v))}</b>`;
+  box.style.display = '';
+}
+[['acc', 'accbal'], ['toacc', 'toaccbal']].forEach(([s, b]) => {
+  const sel = document.getElementById(s), box = document.getElementById(b);
+  sel.addEventListener('change', () => showCardBal(sel, box)); showCardBal(sel, box);
+});
 ruleAuto(document.getElementById('desc'), document.getElementById('cat'), RULES, document.getElementById('rulehint'), {{ 'true' if t.category_id else 'false' }}, HIST);
 document.getElementById('txform').addEventListener('submit', e => {
   const kind = document.querySelector('input[name=kind]:checked').value;

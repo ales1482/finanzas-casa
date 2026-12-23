@@ -199,12 +199,15 @@ def catalogs(db):
     accounts = list(db.scalars(select(Account).where(Account.archived.is_(False)).order_by(Account.sort, Account.name)))
     groups = list(db.scalars(select(CategoryGroup).order_by(CategoryGroup.sort, CategoryGroup.name)))
     envelopes = list(db.scalars(select(Envelope).order_by(Envelope.account_id, Envelope.sort)))
+    bal = L.account_balances(db)
     return {"accounts": accounts, "groups": groups, "envelopes": envelopes,
             "cats_flat": L.flat_categories(db), "rules_json": json.dumps(L.rules_json(db)),
             "history_json": json.dumps(L.history_json(db)),
             "envelopes_json": json.dumps({a.id: [{"id": e.id, "name": e.name} for e in envelopes if e.account_id == a.id]
                                           for a in accounts}),
-            "currency_json": json.dumps({a.id: a.currency for a in accounts})}
+            "currency_json": json.dumps({a.id: a.currency for a in accounts}),
+            "cardbal_json": json.dumps({a.id: {"b": bal.get(a.id, 0), "c": a.currency}
+                                        for a in accounts if a.kind == "tarjeta"})}
 
 
 KIND_LABEL = {"corriente": "Cuentas", "nomina": "Nómina", "ahorro": "Ahorros", "tarjeta": "Tarjetas de crédito"}
@@ -266,9 +269,19 @@ def worth_page(request: Request, db: Session = Depends(get_db), tipo: str = "net
 
 
 # ---------------- movimientos ----------------
+def _int(v, default=0):
+    """Filtros de la URL: vacío o texto raro = sin filtro (no error)."""
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
 @app.get("/movimientos", response_class=HTMLResponse)
-def tx_list(request: Request, db: Session = Depends(get_db), mes: str = "", cuenta: int = 0, categoria: int = 0,
-            grupo: int = 0, q: str = "", sin_categoria: int = 0, pagina: int = 1):
+def tx_list(request: Request, db: Session = Depends(get_db), mes: str = "", cuenta: str = "", categoria: str = "",
+            grupo: str = "", q: str = "", sin_categoria: str = "", pagina: str = "1"):
+    cuenta, categoria, grupo = _int(cuenta), _int(categoria), _int(grupo)
+    sin_categoria, pagina = _int(sin_categoria), max(1, _int(pagina, 1))
     mes = mes or L.current_month()
     stmt = select(Transaction)
     if mes != "todos":
@@ -345,7 +358,8 @@ def tx_from_form(t: Transaction, db, f):
 
 
 @app.get("/movimientos/nuevo", response_class=HTMLResponse)
-def tx_new(request: Request, db: Session = Depends(get_db), kind: str = "gasto", cuenta: int = 0):
+def tx_new(request: Request, db: Session = Depends(get_db), kind: str = "gasto", cuenta: str = ""):
+    cuenta = _int(cuenta)
     t = Transaction(kind=kind, date=date.today(), description="", amount=0, account_id=cuenta or None)
     return render(request, "tx_form.html", t=t, new=True, **catalogs(db))
 
