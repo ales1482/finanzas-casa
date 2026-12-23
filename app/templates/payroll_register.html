@@ -52,7 +52,7 @@
     <td><input name="desc_{{l.id}}" value="{{ l.description }}" class="concept">
       <div class="xs muted" style="margin-top:2px">{{ {'ingreso':'Ingreso','gasto':'Gasto','transferencia':'Transferencia','entrada':'Entra desde otra cuenta'}[l.kind] }}</div></td>
     <td>
-      {% if l.kind == 'ingreso' %}<span class="pos small">→ {{ t.account.name }}</span>
+      {% if l.kind == 'ingreso' %}<span class="pos small">→ {{ l.to_account.name if l.to_account else t.account.name }}</span>
       {% elif l.kind == 'entrada' %}<span class="small">← {{ l.to_account.name if l.to_account }}{% if l.to_envelope %} · {{ l.to_envelope.name }}{% endif %}</span>
       {% else %}{{ dest_select(accounts, envelopes, cur, 'dest_' ~ l.id, exclude=t.account_id, balances=bal) }}{{ usd_box(l.id, l.rate or rate) }}{% endif %}
     </td>
@@ -71,7 +71,7 @@
     <td class="center"><input type="checkbox" name="done___K__" class="done"></td>
     <td><input name="desc___K__" placeholder="Concepto…" class="concept">
       <label class="xs" style="font-weight:400;margin-top:4px"><input type="checkbox" name="keep___K__"> fija (guardar en la plantilla)</label></td>
-    <td>{{ dest_select(accounts, envelopes, 'gasto', 'dest___K__', exclude=t.account_id, with_income=True, balances=bal) }}{{ usd_box('__K__', rate) }}</td>
+    <td>{{ dest_select(accounts, envelopes, 'gasto', 'dest___K__', exclude=t.account_id, with_income=True, balances=bal, nominas=nominas) }}{{ usd_box('__K__', rate) }}</td>
     <td>{{ cat_flat(cats_flat, None, 'cat___K__', '—', 'class=cat') }}</td>
     <td><input class="amt right num" name="amt___K__" inputmode="decimal" placeholder="0.00"></td>
   </tr>
@@ -100,7 +100,7 @@ const rateNum = s => { let x = String(s || '').replace(/[^\d,.]/g, ''); if (x.in
 function lineKind(r) {
   const d = r.querySelector('.dest');
   if (!d) return r.dataset.kind;
-  return d.value === 'gasto' ? 'gasto' : (d.value === 'ingreso' ? 'ingreso' : 'transferencia');
+  return d.value === 'gasto' ? 'gasto' : ((d.value === 'ingreso' || /^i\d+$/.test(d.value)) ? 'ingreso' : 'transferencia');
 }
 // Conversión RD$ <-> US$. "lead" dice qué escribiste tú: 'dop' (pesos, se calcula US$) o 'usd' (dólares, se calculan los pesos).
 function usdFrom(r) {

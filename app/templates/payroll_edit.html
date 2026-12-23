@@ -33,7 +33,7 @@
     {% for n in range(5) %}{{ line_row('n' ~ n, None) }}{% endfor %}
   </tbody>
 </table>
-<p class="xs muted">Ingreso: el sueldo u otro ingreso que entra a la cuenta de nómina. Gasto: se paga directo desde la nómina (con categoría). Transferencia: va a otra cuenta o tarjeta (si es en US$ se convierte con la tasa). Entra desde cuenta: dinero que pasa de otra cuenta a la nómina. Guarda para ver 5 líneas vacías nuevas.</p>
+<p class="xs muted">Ingreso: el sueldo u otro ingreso que entra a la cuenta de nómina (si entra por otra nómina, por ejemplo el bono de Alejandro, elige esa nómina en «Cuenta destino / origen»: se une a este reparto). Gasto: se paga directo desde la nómina (con categoría). Transferencia: va a otra cuenta o tarjeta (si es en US$ se convierte con la tasa). Entra desde cuenta: dinero que pasa de otra cuenta a la nómina. Guarda para ver 5 líneas vacías nuevas.</p>
 </div>
 <div style="margin-top:14px"><button class="btn primary">Guardar plantilla</button>
   {% if t.id %}<button class="btn danger" name="borrar_plantilla" value="1" onclick="return confirm('¿Borrar la plantilla?')">Borrar plantilla</button>{% endif %}</div>

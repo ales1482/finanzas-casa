@@ -1081,7 +1081,7 @@ def payroll_status(db, t, ym):
             line = lines.get(k)
             kind = line.kind if line else "gasto"
             if (line is None or kind in ("gasto", "transferencia")) and data.get(f"dest_{k}"):
-                kind = "ingreso" if data[f"dest_{k}"] == "ingreso" else "gasto"
+                kind = "ingreso" if (data[f"dest_{k}"] or "").startswith("i") else "gasto"
             if kind in ("ingreso", "entrada"):
                 tin += amt
             else:
@@ -1126,9 +1126,18 @@ def payroll_register_form(request: Request, pid: int, db: Session = Depends(get_
     dr = get_draft(db, pid, ym)
     reg = registered_batch(db, pid, ym)
     return render(request, "payroll_register.html", t=t, d=d, ym=ym, rate=L.usd_rate(db), reg=reg,
-                  bal=L.account_balances(db),
+                  bal=L.account_balances(db), nominas=_nominas(db, t),
                   draft=(dr.data or "null").replace("</", "<\\/") if dr else "null", draft_info=dr, prev=L.shift_month(ym, -1), next=L.shift_month(ym, 1),
                   **catalogs(db))
+
+
+def _nominas(db, t):
+    """Cuentas de nómina, la del reparto primero."""
+    accs = list(db.scalars(select(Account).where(Account.archived.is_(False), Account.kind == "nomina")
+                           .order_by(Account.sort, Account.name)))
+    if t.account and t.account not in accs:
+        accs.insert(0, t.account)
+    return sorted(accs, key=lambda a: a.id != t.account_id)
 
 
 def parse_dest(db, v: str):
@@ -1136,6 +1145,8 @@ def parse_dest(db, v: str):
     v = (v or "").strip()
     if v in ("gasto", "ingreso", ""):
         return (v or "gasto"), None, None
+    if v.startswith("i"):  # ingreso que entra por otra nómina (se integra a este reparto)
+        return "ingreso", int(v[1:]), None
     if v.startswith("e"):
         e = db.get(Envelope, int(v[1:]))
         return "transferencia", e.account_id, e.id
@@ -1176,6 +1187,13 @@ async def payroll_register(request: Request, pid: int, db: Session = Depends(get
         used_rate = None
         if kind == "ingreso":
             tx.kind, tx.account_id, tx.amount = "ingreso", t.account_id, amt
+            if acc_id and acc_id != t.account_id:
+                # entra por otra nómina y se une a este reparto: ingreso en esa nómina + paso a la nómina del reparto
+                tx.account_id = acc_id
+                db.add(Transaction(date=d, kind="transferencia", description=f"{desc} → {t.account.name}",
+                                   payee=L.clean_payee(desc), account_id=acc_id, amount=-amt,
+                                   to_account_id=t.account_id, to_amount=amt, batch=batch, created_by=who,
+                                   notes=f"Nómina: {t.name} · se une al reparto"))
         elif kind == "gasto":
             tx.kind, tx.account_id, tx.amount = "gasto", t.account_id, -amt
         elif kind == "transferencia":

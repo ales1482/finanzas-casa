@@ -56,10 +56,12 @@
 </select>
 {% endmacro %}
 
-{% macro dest_select(accounts, envelopes, current, name, exclude=None, with_income=False, balances=None) %}
+{% macro dest_select(accounts, envelopes, current, name, exclude=None, with_income=False, balances=None, nominas=None) %}
 <select name="{{name}}" class="dest">
   <option value="gasto" data-cur="DOP" {{ 'selected' if current == 'gasto' }}>Gasto directo</option>
-  {% if with_income %}<option value="ingreso" data-cur="DOP" {{ 'selected' if current == 'ingreso' }}>Ingreso a la nómina</option>{% endif %}
+  {% if with_income %}{% if nominas and nominas|length > 1 %}
+    {% for n in nominas %}{% set v = 'ingreso' if n.id == exclude else 'i' ~ n.id %}<option value="{{v}}" data-cur="DOP" {{ 'selected' if current == v }}>Ingreso a {{ n.name }}</option>{% endfor %}
+  {% else %}<option value="ingreso" data-cur="DOP" {{ 'selected' if current == 'ingreso' }}>Ingreso a la nómina</option>{% endif %}{% endif %}
   <optgroup label="Transferir a cuenta">
   {% for a in accounts if a.id != exclude %}
     {% if a.envelopes %}
