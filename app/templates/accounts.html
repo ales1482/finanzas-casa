@@ -8,8 +8,8 @@
 <div class="card" style="margin-bottom:16px">
   <h2>{{ r.label }}</h2>
   <div class="scroll">
-  <table class="tight">
-    <thead><tr><th>Cuenta</th>{% for m in months %}<th class="right {{ 'hide-m' if not loop.last and loop.index < 10 }}">{{ MESES[m[5:]|int][:3] }} {{ m[2:4] }}</th>{% endfor %}</tr></thead>
+  <table class="tight acct-table" style="min-width:{{ 230 + months|length * 105 }}px">
+    <thead><tr><th class="acct-name">Cuenta</th>{% for m in months %}<th class="right {{ 'hide-m' if not loop.last and loop.index < 10 }}">{{ MESES[m[5:]|int][:3] }} {{ m[2:4] }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for a in r.accounts %}
       <tr style="{{ 'opacity:.5' if a.archived }}"><td><a href="/cuentas/{{a.id}}"><b>{{ a.name }}</b></a> <span class="xs muted">{{ a.currency }}</span></td>

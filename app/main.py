@@ -899,8 +899,9 @@ async def statement_start_card(request: Request, token: str, db: Session = Depen
     sec = info["sections"].get(cur)
     aid = card and (card.dop_account_id if cur == "DOP" else card.usd_account_id)
     acc = db.get(Account, aid) if aid else None
-    if acc and sec and sec["rows"] and "prev" in sec and not db.scalar(select(func.count(Transaction.id)).where(
-            or_(Transaction.account_id == acc.id, Transaction.to_account_id == acc.id))):
+    cut = info["cut_date"]
+    if acc and sec and sec["rows"] and cut and "prev" in sec and not db.scalar(select(func.count(Transaction.id)).where(
+            or_(Transaction.account_id == acc.id, Transaction.to_account_id == acc.id), Transaction.date <= cut)):
         acc.opening_balance = -sec["prev"]
         acc.opening_date = min(r["date"] for r in sec["rows"]) - timedelta(days=1)
         db.commit()
@@ -942,8 +943,10 @@ def statement_preview(request: Request, token: str, db: Session = Depends(get_db
         before = L.account_balances(db, cut).get(acc.id, 0) if acc and cut else None
         new = sum(r["amount"] for r in rows if r["sheet"] == cur and not r["error"] and not r["dup"])
         early = [r for r in rows if r["sheet"] == cur and r["error"].startswith("Fecha anterior")]
-        can_start = bool(acc and early and "prev" in sec and not db.scalar(
-            select(func.count(Transaction.id)).where(or_(Transaction.account_id == acc.id, Transaction.to_account_id == acc.id))))
+        # se puede empezar con este estado si la tarjeta no tiene movimientos hasta la fecha de corte
+        can_start = bool(acc and early and cut and "prev" in sec and not db.scalar(
+            select(func.count(Transaction.id)).where(or_(Transaction.account_id == acc.id, Transaction.to_account_id == acc.id),
+                                                     Transaction.date <= cut)))
         first = min(r["date"] for r in sec["rows"]) if sec["rows"] else None
         recon.append({"cur": cur, "acc": acc, "sec": sec, "before": before,
                       "after": before + new if before is not None else None,

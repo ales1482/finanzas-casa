@@ -157,3 +157,9 @@ a.card{display:block;color:inherit} a.card:hover{border-color:#cfd9d3}
 .payroll-tbl .amt{padding-left:6px;padding-right:8px}
 
 .payroll-tbl input.calc{background:#f4f3ef;color:#555}
+
+/* Cuentas: mismas columnas en todas las tarjetas */
+.acct-table { table-layout: fixed; width: 100%; }
+.acct-table .acct-name { width: 240px; }
+.acct-table td:first-child { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) { .acct-table { min-width: 0 !important; } .acct-table .acct-name { width: 55%; } }
