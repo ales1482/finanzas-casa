@@ -2,6 +2,14 @@
 {% block content %}
 <div class="top"><div><h1>Importar extracto</h1><div class="muted small">Sube el archivo CSV o Excel que descargas de la página del banco o de la tarjeta.</div></div></div>
 <div class="card" style="margin-bottom:16px;border-color:#bfd8cc;background:#f6fbf8">
+  <div class="top" style="margin-bottom:8px"><div><h2 style="margin:0">Estado de cuenta de tarjeta (PDF)</h2>
+    <div class="small muted">El PDF del corte que te envía el banco. Lee pesos y dólares, verifica los totales contra el resumen del banco y evita duplicados.</div></div></div>
+  <form method="post" action="/importar/estado" enctype="multipart/form-data" class="row wrap-m" style="align-items:end">
+    <div><input type="file" name="file" accept=".pdf" required></div>
+    <div style="flex:none"><button class="btn primary">Leer estado</button></div>
+  </form>
+</div>
+<div class="card" style="margin-bottom:16px">
   <div class="top" style="margin-bottom:8px"><div><h2 style="margin:0">Carga masiva desde Excel</h2>
     <div class="small muted">Tu archivo con las hojas «Para la app» (movimientos del banco) y/o «Carga manual». Varias cuentas a la vez.</div></div>
     <a class="btn sm" href="/importar/plantilla">Descargar plantilla vacía</a></div>

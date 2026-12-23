@@ -185,6 +185,16 @@ class PayrollLine(Base):
     to_envelope: Mapped[Envelope | None] = relationship(foreign_keys=[to_envelope_id])
 
 
+class StatementCard(Base):
+    """A qué cuentas de la app van los movimientos de cada tarjeta (según los 4 últimos dígitos del estado)."""
+    __tablename__ = "statement_cards"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    last4: Mapped[str] = mapped_column(String(4), unique=True)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    dop_account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"), nullable=True)
+    usd_account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"), nullable=True)
+
+
 class PayrollDraft(Base):
     """Avance de una quincena antes de registrarla (montos, marcas de 'hecho en el banco'…)."""
     __tablename__ = "payroll_drafts"

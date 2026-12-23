@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="top"><div><div class="muted small"><a href="/importar">Importar</a></div><h1>¿A qué cuentas va esta tarjeta?</h1>
+  <div class="small muted">{{ info.product }} · ****{{ info.card }} · {{ info.holder }} · corte {{ info.cut_date.strftime('%d/%m/%Y') if info.cut_date }}</div></div></div>
+<form method="post" class="card" style="max-width:560px">
+  {% for cur, name, sel in [('DOP','Transacciones en pesos (DOP)', dop), ('USD','Transacciones en dólares (USD)', usd)] if cur in info.sections %}
+  <div class="field"><label>{{ name }} · {{ info.sections[cur].rows|length }} movimientos</label>
+    <select name="{{ cur|lower }}"><option value="">— elegir —</option>
+      {% for a in cards if a.currency == cur %}<option value="{{a.id}}" {{ 'selected' if a.id == sel }}>{{ a.name }}</option>{% endfor %}</select></div>
+  {% endfor %}
+  <p class="xs muted">Se guarda para esta tarjeta (****{{ info.card }}): los próximos estados irán directo a la vista previa.</p>
+  <button class="btn primary">Guardar y ver vista previa</button>
+</form>
+{% endblock %}

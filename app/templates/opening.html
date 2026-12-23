@@ -1,18 +1,22 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="top"><div><h1>Saldos iniciales</h1><div class="muted small">El saldo de cada cuenta y sobre en la fecha de inicio. Los movimientos se registran a partir del día siguiente.</div></div></div>
+<div class="top"><div><h1>Saldos iniciales</h1><div class="muted small">El saldo de cada cuenta y sobre en la fecha de inicio. Los movimientos se registran a partir del día siguiente a la fecha de cada cuenta.</div></div></div>
 <form method="post" class="card" style="max-width:760px">
-  <div class="field" style="max-width:260px"><label>Fecha de los saldos</label><input type="date" name="opening_date" value="{{ odate }}"></div>
+  <div class="field" style="max-width:420px"><label>Fecha de los saldos</label>
+    <div style="display:flex;gap:8px"><input type="date" name="opening_date" id="odate" value="{{ odate }}">
+    <button type="button" class="btn ghost" onclick="document.querySelectorAll('.odate').forEach(i=>i.value=document.getElementById('odate').value)">Aplicar a todas</button></div>
+    <div class="xs muted">Cada cuenta puede tener su propia fecha (por ejemplo, una tarjeta que empieza con el corte anterior del banco).</div></div>
   <table class="tight">
-    <thead><tr><th>Cuenta</th><th>Moneda</th><th class="right">Saldo</th></tr></thead>
+    <thead><tr><th>Cuenta</th><th>Moneda</th><th>Fecha</th><th class="right">Saldo</th></tr></thead>
     <tbody>
     {% for a in accounts %}
       <tr><td><b>{{ a.name }}</b> <span class="xs muted">{{ {'corriente':'cuenta','ahorro':'ahorro','nomina':'nómina','tarjeta':'tarjeta'}[a.kind] }}</span></td><td class="small">{{ a.currency }}</td>
+        <td style="width:150px"><input type="date" class="odate" name="date_{{a.id}}" value="{{ a.opening_date }}"></td>
         <td style="width:200px">{% if a.envelopes %}<span class="small muted">suma de sobres + sin sobre</span>{% endif %}
           <input class="right num" name="acc_{{a.id}}" inputmode="decimal" value="{{ a.opening_balance|plain }}" {{ 'readonly' if a.envelopes }} data-env-total="{{ a.id if a.envelopes }}"></td></tr>
-      {% for e in a.envelopes %}<tr><td class="small" style="padding-left:24px">↳ Sobre {{ e.name }}</td><td></td>
+      {% for e in a.envelopes %}<tr><td class="small" style="padding-left:24px">↳ Sobre {{ e.name }}</td><td></td><td></td>
         <td><input class="right num env-of-{{a.id}}" name="env_{{e.id}}" inputmode="decimal" value="{{ e.opening_balance|plain }}"></td></tr>{% endfor %}
-      {% if a.envelopes %}<tr><td class="small" style="padding-left:24px">↳ Sin sobre</td><td></td><td><input class="right num env-of-{{a.id}}" name="loose_{{a.id}}" inputmode="decimal" value="{{ loose.get(a.id,0)|plain }}"></td></tr>{% endif %}
+      {% if a.envelopes %}<tr><td class="small" style="padding-left:24px">↳ Sin sobre</td><td></td><td></td><td><input class="right num env-of-{{a.id}}" name="loose_{{a.id}}" inputmode="decimal" value="{{ loose.get(a.id,0)|plain }}"></td></tr>{% endif %}
     {% endfor %}
     </tbody>
   </table>

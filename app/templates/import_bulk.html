@@ -3,6 +3,44 @@
 {% block content %}
 <div class="top"><div><div class="muted small"><a href="/importar">Importar</a> · {{ filename }}</div><h1>Carga masiva · vista previa</h1>
   <div class="small muted">{% set nbad = rows|selectattr('warn')|list|length %}{% if nbad %}<b style="color:#b91c1c">{{ nbad }} con categoría que no existe en la app (elige una abajo)</b> · {% endif %}{{ n_ok }} listos · {{ n_dup }} parecen duplicados (desmarcados) · {{ n_err }} con problemas (no se importan)</div></div></div>
+{% if recon %}
+<div class="grid g2" style="margin-bottom:14px">
+{% for x in recon %}
+  <div class="card">
+    <div class="top" style="margin-bottom:6px"><h2 style="margin:0">{{ 'Pesos (DOP)' if x.cur == 'DOP' else 'Dólares (USD)' }}</h2>
+      <span class="small">{{ x.acc.name if x.acc else '⚠ sin cuenta asignada' }} · <a href="/importar/estado/{{token}}/cuentas">cambiar</a></span></div>
+    {% set s = x.sec %}
+    <table class="tight small">
+      <tr><td>Transacciones leídas</td><td class="right"><b>{{ s.rows|length }}</b></td></tr>
+      {% if s.debits is defined %}
+      <tr><td>Compras y débitos</td><td class="right num">{{ s.read_debits|money(x.cur) }} {{ '✓' if s.read_debits == s.debits + s.interest or s.read_debits == s.debits else '⚠ banco ' ~ (s.debits|money(x.cur)) }}</td></tr>
+      <tr><td>Pagos y créditos</td><td class="right num">{{ s.read_credits|money(x.cur) }} {{ '✓' if s.read_credits == s.credits else '⚠ banco ' ~ (s.credits|money(x.cur)) }}</td></tr>
+      {% if s.interest %}<tr><td>Intereses y cargos (según el banco)</td><td class="right num">{{ s.interest|money(x.cur) }}</td></tr>{% endif %}
+      <tr><td>Balance al corte (banco)</td><td class="right num"><b class="{{ 'neg' if x.bank < 0 }}">{{ x.bank|money(x.cur) }}</b></td></tr>
+      {% endif %}
+      {% if x.after is not none %}
+      <tr><td>Balance en la app al corte, después de importar</td><td class="right num"><b class="{{ 'neg' if x.after < 0 }}">{{ x.after|money(x.cur) }}</b></td></tr>
+      {% if x.bank is not none %}<tr><td colspan="2" class="xs {{ 'pos' if x.after == x.bank else 'neg' }}">
+        {% if x.after == x.bank %}✓ La app queda igual que el banco.{% else %}Diferencia con el banco: {{ (x.after - x.bank)|money(x.cur) }} (revisa si un pago a la tarjeta se registró con otro monto o con más de 10 días de diferencia, un movimiento anterior al saldo inicial o el saldo inicial de la tarjeta).{% endif %}</td></tr>{% endif %}
+      {% endif %}
+    </table>
+    {% if x.early %}
+      <div class="xs" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fff7ed">
+        {{ x.early }} movimiento{{ 's' if x.early > 1 }} con fecha anterior al saldo inicial de {{ x.acc.name }} ({{ x.acc.opening_date.strftime('%d/%m/%Y') }}).
+        {% if x.can_start %}
+        <form method="post" action="/importar/estado/{{token}}/iniciar" style="margin-top:6px">
+          <input type="hidden" name="cur" value="{{ x.cur }}">
+          Para cargar este estado completo, empieza la tarjeta con el <b>balance del corte anterior</b> según el banco:
+          <b class="num">{{ x.start_bal|money(x.cur) }}</b> al {{ x.start_date.strftime('%d/%m/%Y') }}.
+          <div style="margin-top:6px"><button class="btn" style="padding:6px 12px;font-size:13px">Empezar {{ x.acc.name }} con este estado</button></div>
+        </form>{% endif %}
+      </div>
+    {% endif %}
+    {% if s.ok == false %}<p class="xs neg" style="margin:6px 0 0">⚠ Lo leído no cuadra con el resumen del banco: revisa el PDF o avísame para ajustar el lector.</p>{% endif %}
+  </div>
+{% endfor %}
+</div>
+{% endif %}
 <form method="post" action="/importar/masiva/confirmar" id="bulkf">
 <div class="card scroll">
 <table class="tight small">
@@ -23,7 +61,13 @@
       {% if r.warn %}<div><span class="pill warn">{{ r.warn }}</span></div>{% endif %}</td>
     <td>{{ r.acc.name if r.acc else r.account }}{% if r.env %} · {{ r.env.name }}{% endif %}</td>
     <td class="right num {{ 'neg' if (r.amount or 0) < 0 else 'pos' }}">{% if r.amount is not none and r.acc %}{{ r.amount|money(r.acc.currency, sign=True) }}{% elif r.amount is not none %}{{ r.amount|money(symbol=False) }}{% endif %}</td>
-    <td style="min-width:190px">{% if not r.error %}{{ cat_flat(cats_flat, r.category_id, 'cat_' ~ i, 'Sin categoría', 'class=cat' ~ (' style="border-color:#b91c1c"' if r.warn else '')) }}
+    <td style="min-width:190px">{% if r.pay %}
+      <div class="xs muted">Pago a la tarjeta · pagado desde</div>
+      <select name="src_{{i}}" class="src">
+        {% for a in sources %}<option value="{{ a.id }}" {{ 'selected' if r.src == a.id }}>{{ a.name }}</option>{% endfor %}
+        <option value="antes" {{ 'selected' if r.src == 'antes' }}>Dinero de antes de la app</option>
+      </select>
+    {% elif not r.error %}{{ cat_flat(cats_flat, r.category_id, 'cat_' ~ i, 'Sin categoría', 'class=cat' ~ (' style="border-color:#b91c1c"' if r.warn else '')) }}
       {% if r.warn %}<div class="xs" style="color:#b91c1c">En el Excel: «{{ r.category }}» · elige una</div>{% endif %}{% endif %}</td>
     <td class="xs muted">{{ r.sheet }} · {{ r.row }}</td>
   </tr>
@@ -37,7 +81,7 @@
 {% block scripts %}<script>
 document.getElementById('bulkf').addEventListener('submit', e => {
   let n = 0, t = 0;
-  document.querySelectorAll('.inc').forEach(c => { if (c.checked) { t++; if (!c.closest('tr').querySelector('.cat').value) n++; } });
+  document.querySelectorAll('.inc').forEach(c => { if (c.checked) { t++; const k = c.closest('tr').querySelector('.cat'); if (k && !k.value) n++; } });
   if (!t) { alert('No hay movimientos seleccionados.'); e.preventDefault(); return; }
   if (n && !confirm(n + ' de ' + t + ' movimientos no tienen categoría y no contarán en el presupuesto. ¿Importarlos así?')) e.preventDefault();
 });

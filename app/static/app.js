@@ -37,7 +37,7 @@ document.addEventListener('focusout', e => {
 
 // Reglas en vivo: al escribir la descripción se elige la categoría (también con coincidencias parciales)
 function normTxt(s) { return (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
-function wordsOf(s) { return normTxt(s).split(/[^A-Z0-9]+/).filter(w => w.length >= 4); }
+function wordsOf(s) { return normTxt(s).split(/[^A-Z0-9]+/).filter(w => w.length >= 3); }
 function lev(a, b) {
   const m = a.length, n = b.length, d = Array.from({length: m + 1}, (_, i) => [i]);
   for (let j = 1; j <= n; j++) d[0][j] = j;
@@ -46,6 +46,8 @@ function lev(a, b) {
   return d[m][n];
 }
 function similar(a, b) {
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 4) return false;
   if (a.startsWith(b) || b.startsWith(a)) return true;
   if (Math.min(a.length, b.length) < 5) return false;
   return 1 - lev(a, b) / Math.max(a.length, b.length) >= 0.8;
@@ -56,8 +58,9 @@ function matchScore(desc, kw) {
   if (d.includes(k)) return 1;
   if (d.length >= 4 && k.includes(d)) return 0.9;
   if (d.replace(/ /g, '').includes(k.replace(/ /g, ''))) return 0.9;
-  const kws = wordsOf(k).length ? wordsOf(k) : [k.replace(/ /g, '')];
-  for (const dw of wordsOf(d)) for (const w of kws) if (w.length >= 4 && similar(dw, w)) return 0.8;
+  // todas las palabras de la regla deben aparecer (con errores pequeños)
+  const kws = k.split(/[^A-Z0-9]+/).filter(w => w.length >= 3), dws = wordsOf(d);
+  if (kws.some(w => w.length >= 4) && dws.length && kws.every(w => dws.some(dw => similar(dw, w)))) return 0.8;
   return 0;
 }
 function bestMatch(list, desc) {

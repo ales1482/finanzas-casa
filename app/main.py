@@ -9,7 +9,8 @@ from sqlalchemy import select, func, or_, delete
 from sqlalchemy.orm import Session
 
 from .db import (SessionLocal, init_db, DATA_DIR, DB_PATH, User, Account, Envelope, CategoryGroup, Category,
-                 BudgetAmount, Transaction, Rule, ImportProfile, PayrollTemplate, PayrollLine, PayrollDraft)
+                 BudgetAmount, Transaction, Rule, ImportProfile, PayrollTemplate, PayrollLine, PayrollDraft,
+                 StatementCard)
 from . import logic as L
 from .seed import load_seed
 
@@ -483,7 +484,8 @@ def account_detail(request: Request, aid: int, db: Session = Depends(get_db), me
 def opening_page(request: Request, db: Session = Depends(get_db)):
     accounts = list(db.scalars(select(Account).where(Account.archived.is_(False)).order_by(Account.sort, Account.name)))
     loose = {a.id: a.opening_balance - sum(e.opening_balance for e in a.envelopes) for a in accounts if a.envelopes}
-    odate = accounts[0].opening_date if accounts else date(2026, 12, 31)
+    from collections import Counter
+    odate = Counter(a.opening_date for a in accounts).most_common(1)[0][0] if accounts else date(2026, 12, 31)
     return render(request, "opening.html", accounts=accounts, loose=loose, odate=odate)
 
 
@@ -492,7 +494,8 @@ async def opening_save(request: Request, db: Session = Depends(get_db)):
     f = await request.form(max_fields=100000)
     od = date.fromisoformat(f.get("opening_date") or "2026-12-31")
     for a in db.scalars(select(Account).where(Account.archived.is_(False))):
-        a.opening_date = od
+        own = f.get(f"date_{a.id}")
+        a.opening_date = date.fromisoformat(own) if own else od
         if a.envelopes:
             tot = L.to_cents(f.get(f"loose_{a.id}"))
             for e in a.envelopes:
@@ -731,10 +734,39 @@ async def bulk_upload(request: Request, db: Session = Depends(get_db), file: Upl
     if not rows:
         flash(request, "No encontré hojas con las columnas Fecha, Descripción, Monto y Cuenta.")
         return go("/importar")
+    rows, n_ok, n_dup, n_err = prepare_bulk(db, rows)
+    return render(request, "import_bulk.html", rows=rows, n_ok=n_ok, n_dup=n_dup, n_err=n_err,
+                  filename=file.filename, **catalogs(db))
+
+
+def _find_dup(db, a, r, used):
+    """¿Ya está en la app? Cada movimiento existente solo puede «tapar» una fila (uno a uno).
+    Mismo import_key, o misma cuenta y monto a ±5 días. Un pago/transferencia que entra a la cuenta
+    (p. ej. Misceláneos → tarjeta) se busca a ±10 días, porque el banco puede aplicarlo días después."""
+    ids = [i for i in db.scalars(select(Transaction.id).where(Transaction.import_key == r["key"])) if i not in used]
+    if not ids:
+        d5, d10 = timedelta(days=5), timedelta(days=10)
+        q = (select(Transaction).where(or_(
+                (Transaction.account_id == a.id) & (Transaction.amount == r["amount"])
+                & (Transaction.date >= r["date"] - d5) & (Transaction.date <= r["date"] + d5),
+                (Transaction.to_account_id == a.id) & (Transaction.to_amount == r["amount"])
+                & (Transaction.date >= r["date"] - d10) & (Transaction.date <= r["date"] + d10))))
+        cands = [t for t in db.scalars(q) if t.id not in used]
+        cands.sort(key=lambda t: abs((t.date - r["date"]).days))
+        ids = [t.id for t in cands]
+    if ids:
+        used.add(ids[0])
+        r["dup_of"] = ids[0]
+        return True
+    return False
+
+
+def prepare_bulk(db, rows):
+    """Valida cada fila (cuenta, fecha, monto, categoría), sugiere categoría y marca duplicados."""
     accs = account_lookup(db)
     cats = {L.norm(c.name): c for c in db.scalars(select(Category))}
     rules, hist = L.active_rules(db), L.history_json(db)
-    seen = {}
+    seen, used = {}, set()
     for r in rows:
         r["error"], r["warn"] = "", ""
         a, e = accs.get(L.norm(r["account"]), (None, None))
@@ -745,7 +777,7 @@ async def bulk_upload(request: Request, db: Session = Depends(get_db), file: Upl
             r["error"] = "Sin monto"
         elif not a:
             r["error"] = f"Cuenta «{r['account'] or 'vacía'}» no existe en la app"
-        elif r["date"] <= a.opening_date:
+        elif (r.get("posted") or r["date"]) <= a.opening_date:  # en estados de tarjeta cuenta la fecha de posteo
             r["error"] = f"Fecha anterior al saldo inicial ({a.opening_date.strftime('%d/%m/%Y')})"
         r["category_id"] = None
         if r["category"]:
@@ -767,16 +799,161 @@ async def bulk_upload(request: Request, db: Session = Depends(get_db), file: Upl
             base = (a.id, r["date"], r["amount"], L.norm(r["description"]))
             seen[base] = seen.get(base, 0) + 1
             r["key"] = L.import_key(a.id, r["date"], r["amount"], r["description"], seen[base])
-            d0, d1 = r["date"] - timedelta(days=5), r["date"] + timedelta(days=5)
-            r["dup"] = bool(db.scalar(select(func.count(Transaction.id)).where(Transaction.import_key == r["key"]))) or bool(
-                db.scalar(select(func.count(Transaction.id)).where(
-                    or_((Transaction.account_id == a.id) & (Transaction.amount == r["amount"]),
-                        (Transaction.to_account_id == a.id) & (Transaction.to_amount == r["amount"])),
-                    Transaction.date >= d0, Transaction.date <= d1)))
+            r["dup"] = _find_dup(db, a, r, used)
     rows.sort(key=lambda r: (bool(r["error"]), r["dup"], r["date"] or date.min))
     ok = [r for r in rows if not r["error"]]
-    return render(request, "import_bulk.html", rows=rows, n_ok=len(ok), n_dup=sum(r["dup"] for r in ok),
-                  n_err=len(rows) - len(ok), filename=file.filename, **catalogs(db))
+    return rows, len(ok), sum(r["dup"] for r in ok), len(rows) - len(ok)
+
+
+# ---------------- estado de cuenta de tarjeta (PDF) ----------------
+def _guess_accounts(db, info):
+    """Primera vez que se sube una tarjeta: sugerir las cuentas por marca y moneda."""
+    brand = L.norm(info.get("brand") or "")
+    key = "AMEX" if "AMERICAN" in brand else ("VISA" if "VISA" in brand else ("MASTER" if "MASTER" in brand else ""))
+    cards = list(db.scalars(select(Account).where(Account.kind == "tarjeta", Account.archived.is_(False)).order_by(Account.sort)))
+    pick = lambda cur: next((a.id for a in cards if a.currency == cur and key and key in L.norm(a.name)), None)
+    return pick("DOP"), pick("USD")
+
+
+@app.post("/importar/estado")
+async def statement_upload(request: Request, db: Session = Depends(get_db), file: UploadFile = File(...)):
+    from .statement import parse_statement_pdf
+    data = await file.read()
+    try:
+        info = parse_statement_pdf(data)
+    except Exception as e:
+        flash(request, f"No pude leer el PDF: {e}")
+        return go("/importar")
+    if not info["card"] or not any(s["rows"] for s in info["sections"].values()):
+        flash(request, "No encontré transacciones en ese PDF. ¿Es el estado de cuenta de la tarjeta?")
+        return go("/importar")
+    token = uuid.uuid4().hex
+    with open(os.path.join(TMP, token + ".pdf"), "wb") as fh:
+        fh.write(data)
+    card = db.scalar(select(StatementCard).where(StatementCard.last4 == info["card"]))
+    if not card:
+        return go(f"/importar/estado/{token}/cuentas")
+    return go(f"/importar/estado/{token}")
+
+
+def _load_statement(token):
+    from .statement import parse_statement_pdf
+    path = os.path.join(TMP, os.path.basename(token) + ".pdf")
+    return parse_statement_pdf(open(path, "rb").read())
+
+
+@app.get("/importar/estado/{token}/cuentas", response_class=HTMLResponse)
+def statement_map(request: Request, token: str, db: Session = Depends(get_db)):
+    info = _load_statement(token)
+    card = db.scalar(select(StatementCard).where(StatementCard.last4 == info["card"]))
+    dop, usd = (card.dop_account_id, card.usd_account_id) if card else _guess_accounts(db, info)
+    cards = list(db.scalars(select(Account).where(Account.kind == "tarjeta", Account.archived.is_(False)).order_by(Account.sort)))
+    return render(request, "statement_map.html", info=info, token=token, dop=dop, usd=usd, cards=cards)
+
+
+@app.post("/importar/estado/{token}/cuentas")
+async def statement_map_save(request: Request, token: str, db: Session = Depends(get_db)):
+    f = await request.form()
+    info = _load_statement(token)
+    card = db.scalar(select(StatementCard).where(StatementCard.last4 == info["card"])) or StatementCard(last4=info["card"])
+    card.label = info.get("product") or ""
+    card.dop_account_id = int(f["dop"]) if f.get("dop") else None
+    card.usd_account_id = int(f["usd"]) if f.get("usd") else None
+    db.add(card); db.commit()
+    return go(f"/importar/estado/{token}")
+
+
+PAY_RE = __import__("re").compile(r"\bPAGOS?\b")
+BEFORE_APP = "antes"
+
+
+def _default_source(db, card, when, sources):
+    """De qué cuenta salió el pago: la última que pagó esta tarjeta; si no, Misceláneos.
+    Si esa cuenta empieza después de la fecha del pago, el dinero salió antes de usar la app."""
+    last = db.scalar(select(Transaction.account_id).where(Transaction.to_account_id == card.id,
+                     Transaction.kind == "transferencia").order_by(Transaction.date.desc()).limit(1))
+    src = next((a for a in sources if a.id == last), None) or next((a for a in sources if "MISCEL" in L.norm(a.name)), None)
+    if not src or src.opening_date >= when:
+        return BEFORE_APP
+    return src.id
+
+
+def _before_app_account(db, currency):
+    """Cuenta archivada (no cuenta en patrimonio) para pagos hechos con dinero de antes de empezar la app."""
+    name = "Pagos antes de la app" + (" USD" if currency == "USD" else "")
+    a = db.scalar(select(Account).where(Account.name == name))
+    if not a:
+        a = Account(name=name, kind="corriente", currency=currency, opening_balance=0,
+                    opening_date=date(2000, 1, 1), archived=True, sort=999)
+        db.add(a); db.flush()
+    return a
+
+
+@app.post("/importar/estado/{token}/iniciar")
+async def statement_start_card(request: Request, token: str, db: Session = Depends(get_db)):
+    """Empezar la tarjeta con este estado: saldo inicial = balance del corte anterior según el banco."""
+    f = await request.form()
+    info = _load_statement(token)
+    card = db.scalar(select(StatementCard).where(StatementCard.last4 == info["card"]))
+    cur = f.get("cur")
+    sec = info["sections"].get(cur)
+    aid = card and (card.dop_account_id if cur == "DOP" else card.usd_account_id)
+    acc = db.get(Account, aid) if aid else None
+    if acc and sec and sec["rows"] and "prev" in sec and not db.scalar(select(func.count(Transaction.id)).where(
+            or_(Transaction.account_id == acc.id, Transaction.to_account_id == acc.id))):
+        acc.opening_balance = -sec["prev"]
+        acc.opening_date = min(r["date"] for r in sec["rows"]) - timedelta(days=1)
+        db.commit()
+        flash(request, f"{acc.name}: saldo inicial {L.money(acc.opening_balance, acc.currency)} al "
+                       f"{acc.opening_date.strftime('%d/%m/%Y')} (balance del corte anterior).")
+    return go(f"/importar/estado/{token}")
+
+
+@app.get("/importar/estado/{token}", response_class=HTMLResponse)
+def statement_preview(request: Request, token: str, db: Session = Depends(get_db)):
+    info = _load_statement(token)
+    card = db.scalar(select(StatementCard).where(StatementCard.last4 == info["card"]))
+    if not card:
+        return go(f"/importar/estado/{token}/cuentas")
+    accmap = {"DOP": db.get(Account, card.dop_account_id) if card.dop_account_id else None,
+              "USD": db.get(Account, card.usd_account_id) if card.usd_account_id else None}
+    cut = info["cut_date"]
+    rows = []
+    for cur, sec in info["sections"].items():
+        acc = accmap.get(cur)
+        for r in sec["rows"]:
+            rows.append({"sheet": cur, "row": r["n"], "date": r["date"], "posted": r.get("posted"),
+                         "description": L.smart_title(r["description"]),
+                         "amount": -r["bank_amount"],  # en el estado: + cargo, - pago; en la app al revés
+                         "account": acc.name if acc else f"(sin cuenta para {cur})", "category": "",
+                         "notes": f"Estado {info['card']} · corte {cut.strftime('%d/%m/%Y') if cut else ''}"})
+    rows, n_ok, n_dup, n_err = prepare_bulk(db, rows)
+    # pagos a la tarjeta: son transferencias desde otra cuenta, no ingresos
+    sources = [a for a in db.scalars(select(Account).where(Account.archived.is_(False), Account.kind != "tarjeta")
+                                     .order_by(Account.sort, Account.name))]
+    for r in rows:
+        if not r["error"] and r["amount"] > 0 and PAY_RE.search(L.norm(r["description"])):
+            r["pay"] = True
+            r["src"] = _default_source(db, r["acc"], r["date"], sources)
+    # cuadre con el banco
+    recon = []
+    for cur, sec in info["sections"].items():
+        acc = accmap.get(cur)
+        before = L.account_balances(db, cut).get(acc.id, 0) if acc and cut else None
+        new = sum(r["amount"] for r in rows if r["sheet"] == cur and not r["error"] and not r["dup"])
+        early = [r for r in rows if r["sheet"] == cur and r["error"].startswith("Fecha anterior")]
+        can_start = bool(acc and early and "prev" in sec and not db.scalar(
+            select(func.count(Transaction.id)).where(or_(Transaction.account_id == acc.id, Transaction.to_account_id == acc.id))))
+        first = min(r["date"] for r in sec["rows"]) if sec["rows"] else None
+        recon.append({"cur": cur, "acc": acc, "sec": sec, "before": before,
+                      "after": before + new if before is not None else None,
+                      "bank": -sec["balance"] if "balance" in sec else None,
+                      "early": len(early), "can_start": can_start,
+                      "start_date": first - timedelta(days=1) if first else None,
+                      "start_bal": -sec["prev"] if "prev" in sec else None})
+    return render(request, "import_bulk.html", rows=rows, n_ok=n_ok, n_dup=n_dup, n_err=n_err, recon=recon, info=info,
+                  sources=sources, token=token, filename=f"Estado {info.get('product') or ''} ****{info['card']} · corte "
+                                       f"{cut.strftime('%d/%m/%Y') if cut else ''}", **catalogs(db))
 
 
 @app.post("/importar/masiva/confirmar")
@@ -792,6 +969,20 @@ async def bulk_confirm(request: Request, db: Session = Depends(get_db)):
         amt = int(f[f"amt_{i}"])
         desc = f[f"desc_{i}"]
         cat = f.get(f"cat_{i}")
+        src = f.get(f"src_{i}")
+        if src:  # pago a tarjeta: transferencia desde otra cuenta
+            card = db.get(Account, int(f[f"acc_{i}"]))
+            sacc = _before_app_account(db, card.currency) if src == BEFORE_APP else db.get(Account, int(src))
+            out = amt
+            if sacc.currency != card.currency:
+                rate = L.usd_rate(db)
+                out = int(round(amt * rate)) if card.currency == "USD" else int(round(amt / rate))
+            db.add(Transaction(date=date.fromisoformat(f[f"date_{i}"]), kind="transferencia", description=desc,
+                               payee=L.clean_payee(desc), account_id=sacc.id, amount=-out,
+                               to_account_id=card.id, to_amount=amt, notes=f.get(f"notes_{i}", ""),
+                               import_key=f[f"key_{i}"], batch=batch, created_by=who))
+            n += 1
+            continue
         db.add(Transaction(date=date.fromisoformat(f[f"date_{i}"]), kind="gasto" if amt < 0 else "ingreso",
                            description=desc, payee=L.clean_payee(desc), account_id=int(f[f"acc_{i}"]),
                            envelope_id=int(f[f"env_{i}"]) if f.get(f"env_{i}") else None, amount=amt,

@@ -315,10 +315,14 @@ def clean_payee(desc: str) -> str:
 
 
 def _words(s: str) -> list[str]:
-    return [w for w in re.split(r"[^A-Z0-9]+", norm(s)) if len(w) >= 4]
+    return [w for w in re.split(r"[^A-Z0-9]+", norm(s)) if len(w) >= 3]
 
 
 def _similar(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 4:
+        return False
     if a.startswith(b) or b.startswith(a):
         return True
     if min(len(a), len(b)) < 5:
@@ -339,10 +343,11 @@ def match_score(description: str, keyword: str) -> float:
         return 0.9
     if d.replace(" ", "") and k.replace(" ", "") in d.replace(" ", ""):
         return 0.9
-    for dw in _words(d):
-        for kw in _words(k) or [k.replace(" ", "")]:
-            if len(kw) >= 4 and _similar(dw, kw):
-                return 0.8
+    # parecido palabra por palabra: TODAS las palabras de la regla deben aparecer (con errores pequeños)
+    kws = [w for w in re.split(r"[^A-Z0-9]+", k) if len(w) >= 3] or [k.replace(" ", "")]
+    dws = _words(d)
+    if dws and all(any(_similar(dw, kw) for dw in dws) for kw in kws) and any(len(kw) >= 4 for kw in kws):
+        return 0.8
     return 0
 
 
