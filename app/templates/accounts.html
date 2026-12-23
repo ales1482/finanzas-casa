@@ -9,11 +9,11 @@
   <h2>{{ r.label }}</h2>
   <div class="scroll">
   <table class="tight">
-    <thead><tr><th>Cuenta</th>{% for m in months %}<th class="right {{ 'hide-m' if not loop.last and loop.index < 10 }}">{% if m == om %}Inicial{% else %}{{ MESES[m[5:]|int][:3] }} {{ m[2:4] }}{% endif %}</th>{% endfor %}</tr></thead>
+    <thead><tr><th>Cuenta</th>{% for m in months %}<th class="right {{ 'hide-m' if not loop.last and loop.index < 10 }}">{{ MESES[m[5:]|int][:3] }} {{ m[2:4] }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for a in r.accounts %}
       <tr style="{{ 'opacity:.5' if a.archived }}"><td><a href="/cuentas/{{a.id}}"><b>{{ a.name }}</b></a> <span class="xs muted">{{ a.currency }}</span></td>
-      {% for m in months %}{% set v = ends[m].get(a.id, 0) %}<td class="right num small {{ 'neg' if v < 0 }} {{ 'hide-m' if not loop.last and loop.index < 10 }}">{{ v|money(symbol=False) }}</td>{% endfor %}</tr>
+      {% set am = a.opening_date.strftime('%Y-%m') %}{% for m in months %}{% set v = ends[m].get(a.id, 0) %}<td class="right num small {{ 'neg' if v < 0 and m >= am }} {{ 'hide-m' if not loop.last and loop.index < 10 }}">{% if m < am %}<span class="muted">—</span>{% else %}{{ v|money(symbol=False) }}{% endif %}</td>{% endfor %}</tr>
       {% for e in a.envelopes %}<tr><td class="small muted" style="padding-left:24px">↳ {{ e.name }}</td>
         <td colspan="{{ months|length - 1 }}" class="hide-m"></td><td class="right num small muted">{{ ebal.get(e.id,0)|money(symbol=False) }}</td></tr>{% endfor %}
     {% endfor %}

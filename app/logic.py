@@ -103,13 +103,21 @@ def first_data_month(db) -> str | None:
 
 def opening_month(db) -> str:
     """Mes de inicio de la app: el del saldo inicial más antiguo."""
-    d = db.scalar(select(func.min(Account.opening_date)))
+    d = db.scalar(select(func.min(Account.opening_date)).where(Account.archived.is_(False)))
     return d.strftime("%Y-%m") if d else current_month()
+
+
+SYSTEM_PREFIX = "Pagos antes de la app"
+
+
+def is_system(a) -> bool:
+    """Cuentas internas (pagos a tarjetas hechos con dinero de antes de usar la app): no se muestran."""
+    return a.name.startswith(SYSTEM_PREFIX)
 
 
 def start_month(db) -> str:
     """Primer mes con movimientos: el día siguiente al saldo inicial (31/12/2026 -> 2027-01)."""
-    d = db.scalar(select(func.min(Account.opening_date)))
+    d = db.scalar(select(func.min(Account.opening_date)).where(Account.archived.is_(False)))
     return (d + timedelta(days=1)).strftime("%Y-%m") if d else current_month()
 
 

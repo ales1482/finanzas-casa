@@ -404,7 +404,7 @@ def accounts_page(request: Request, db: Session = Depends(get_db), mes: str = ""
     ym = mes or L.current_month()
     om = L.opening_month(db)
     months = [m for m in (L.shift_month(ym, -i) for i in range(11, -1, -1)) if m >= om] or [ym]
-    accounts = list(db.scalars(select(Account).order_by(Account.archived, Account.sort, Account.name)))
+    accounts = [a for a in db.scalars(select(Account).order_by(Account.archived, Account.sort, Account.name)) if not L.is_system(a)]
     ends = {m: L.account_balances(db, L.month_bounds(m)[1]) for m in months}
     rows = []
     for kind in ("corriente", "ahorro", "nomina", "tarjeta"):
@@ -880,7 +880,7 @@ def _default_source(db, card, when, sources):
 
 def _before_app_account(db, currency):
     """Cuenta archivada (no cuenta en patrimonio) para pagos hechos con dinero de antes de empezar la app."""
-    name = "Pagos antes de la app" + (" USD" if currency == "USD" else "")
+    name = L.SYSTEM_PREFIX + (" USD" if currency == "USD" else "")
     a = db.scalar(select(Account).where(Account.name == name))
     if not a:
         a = Account(name=name, kind="corriente", currency=currency, opening_balance=0,
