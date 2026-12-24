@@ -67,6 +67,10 @@
         {% for a in sources %}<option value="{{ a.id }}" {{ 'selected' if r.src == a.id }}>{{ a.name }}</option>{% endfor %}
         <option value="antes" {{ 'selected' if r.src == 'antes' }}>Dinero de antes de la app</option>
       </select>
+    {% elif r.twin %}
+      <div class="xs muted">Compensa «{{ r.twin.description }}» ({{ r.twin.date.strftime('%d/%m') }})</div>
+      {{ cat_flat(cats_flat, r.category_id, 'cat_' ~ i, 'Sin categoría', 'class="cat twin" data-of="' ~ r.twin.idx ~ '"') }}
+      <input type="hidden" name="twin_{{i}}" value="{{ r.twin.idx }}">
     {% elif not r.error %}{{ cat_flat(cats_flat, r.category_id, 'cat_' ~ i, 'Sin categoría', 'class=cat' ~ (' style="border-color:#b91c1c"' if r.warn else '')) }}
       {% if r.warn %}<div class="xs" style="color:#b91c1c">En el Excel: «{{ r.category }}» · elige una</div>{% endif %}{% endif %}</td>
     <td class="xs muted">{{ r.sheet }} · {{ r.row }}</td>
@@ -84,5 +88,10 @@ document.getElementById('bulkf').addEventListener('submit', e => {
   document.querySelectorAll('.inc').forEach(c => { if (c.checked) { t++; const k = c.closest('tr').querySelector('.cat'); if (k && !k.value) n++; } });
   if (!t) { alert('No hay movimientos seleccionados.'); e.preventDefault(); return; }
   if (n && !confirm(n + ' de ' + t + ' movimientos no tienen categoría y no contarán en el presupuesto. ¿Importarlos así?')) e.preventDefault();
+});
+// el pago que compensa una compra sigue la categoría de esa compra
+document.querySelectorAll('select.twin').forEach(t => {
+  const src = document.querySelector(`select[name="cat_${t.dataset.of}"]`);
+  if (src) src.addEventListener('change', () => { t.value = src.value; });
 });
 </script>{% endblock %}

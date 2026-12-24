@@ -946,10 +946,24 @@ def statement_preview(request: Request, token: str, db: Session = Depends(get_db
     # pagos a la tarjeta: son transferencias desde otra cuenta, no ingresos
     sources = [a for a in db.scalars(select(Account).where(Account.archived.is_(False), Account.kind != "tarjeta")
                                      .order_by(Account.sort, Account.name))]
-    for r in rows:
+    # un pago por el mismo monto que una compra del mismo estado (±7 días) la compensa:
+    # se importa con la misma categoría de la compra, así el gasto neto queda en 0
+    charges = [r for r in rows if not r["error"] and not r["dup"] and r["amount"] < 0]
+    for i, r in enumerate(rows):
+        r["idx"] = i + 1  # mismo número que loop.index en la plantilla
         if not r["error"] and r["amount"] > 0 and PAY_RE.search(L.norm(r["description"])):
-            r["pay"] = True
-            r["src"] = _default_source(db, r["acc"], r["date"], sources)
+            twin = None
+            if not r["dup"]:
+                cands = [c for c in charges if c["acc"].id == r["acc"].id and -c["amount"] == r["amount"]
+                         and abs((c["date"] - r["date"]).days) <= 7 and not c.get("twin_of")]
+                twin = min(cands, key=lambda c: abs((c["date"] - r["date"]).days)) if cands else None
+            if twin:
+                twin["twin_of"] = r
+                r["twin"] = twin
+                r["category_id"] = twin["category_id"]
+            else:
+                r["pay"] = True
+                r["src"] = _default_source(db, r["acc"], r["date"], sources)
     # cuadre con el banco
     recon = []
     for cur, sec in info["sections"].items():
@@ -985,7 +999,7 @@ async def bulk_confirm(request: Request, db: Session = Depends(get_db)):
         i = k[4:]
         amt = int(f[f"amt_{i}"])
         desc = f[f"desc_{i}"]
-        cat = f.get(f"cat_{i}")
+        cat = f.get(f"cat_{i}") or (f.get(f"cat_{f.get(f'twin_{i}')}") if f.get(f"twin_{i}") else None)
         src = f.get(f"src_{i}")
         if src:  # pago a tarjeta: transferencia desde otra cuenta
             card = db.get(Account, int(f[f"acc_{i}"]))
