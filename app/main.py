@@ -674,6 +674,21 @@ TMP = os.path.join(DATA_DIR, "tmp")
 os.makedirs(TMP, exist_ok=True)
 
 
+def _clean_tmp(days: int = 7):
+    """Borra los archivos subidos temporalmente (PDF/Excel) que tengan más de una semana."""
+    limit = datetime.now().timestamp() - days * 86400
+    for name in os.listdir(TMP):
+        path = os.path.join(TMP, name)
+        try:
+            if os.path.isfile(path) and os.path.getmtime(path) < limit:
+                os.remove(path)
+        except OSError:
+            pass
+
+
+_clean_tmp()
+
+
 @app.get("/importar", response_class=HTMLResponse)
 def import_page(request: Request, db: Session = Depends(get_db)):
     profiles = list(db.scalars(select(ImportProfile).order_by(ImportProfile.name)))
@@ -883,6 +898,7 @@ async def statement_upload(request: Request, db: Session = Depends(get_db), file
         flash(request, "No encontré transacciones en ese PDF. ¿Es el estado de cuenta de la tarjeta?")
         return go("/importar")
     token = uuid.uuid4().hex
+    _clean_tmp()
     with open(os.path.join(TMP, token + ".pdf"), "wb") as fh:
         fh.write(data)
     card = db.scalar(select(StatementCard).where(StatementCard.last4 == info["card"]))
