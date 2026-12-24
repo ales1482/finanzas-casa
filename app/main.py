@@ -316,6 +316,13 @@ def tx_list(request: Request, db: Session = Depends(get_db), mes: str = "", cuen
 def tx_from_form(t: Transaction, db, f):
     kind = f.get("kind", "gasto")
     amt = abs(L.to_cents(f.get("amount")))
+    xrate = L.parse_rate(f.get("xrate"), L.usd_rate(db))
+    if not amt and kind == "transferencia" and f.get("to_amount") and f.get("to_account_id"):
+        # solo escribió lo que llega: el monto de origen sale de la tasa
+        src, dst = db.get(Account, int(f["account_id"])), db.get(Account, int(f["to_account_id"]))
+        ta = abs(L.to_cents(f.get("to_amount")))
+        if src.currency != dst.currency and ta:
+            amt = int(round(ta * xrate)) if dst.currency == "USD" else int(round(ta / xrate))
     if not amt:
         raise ValueError("Escribe un monto.")
     t.kind = kind
@@ -344,8 +351,7 @@ def tx_from_form(t: Transaction, db, f):
         if src.currency != dst.currency:
             ta = abs(L.to_cents(f.get("to_amount")))
             if not ta:
-                rate = L.usd_rate(db)
-                ta = int(round(amt / rate)) if dst.currency == "USD" else int(round(amt * rate))
+                ta = int(round(amt / xrate)) if dst.currency == "USD" else int(round(amt * xrate))
             t.to_amount = ta
         else:
             t.to_amount = amt
@@ -362,7 +368,7 @@ def tx_from_form(t: Transaction, db, f):
 def tx_new(request: Request, db: Session = Depends(get_db), kind: str = "gasto", cuenta: str = ""):
     cuenta = _int(cuenta)
     t = Transaction(kind=kind, date=date.today(), description="", amount=0, account_id=cuenta or None)
-    return render(request, "tx_form.html", t=t, new=True, **catalogs(db))
+    return render(request, "tx_form.html", t=t, new=True, rate=L.usd_rate(db), **catalogs(db))
 
 
 @app.post("/movimientos/nuevo")
@@ -384,7 +390,7 @@ async def tx_create(request: Request, db: Session = Depends(get_db)):
 @app.get("/movimientos/{tid}", response_class=HTMLResponse)
 def tx_edit(request: Request, tid: int, db: Session = Depends(get_db)):
     t = db.get(Transaction, tid) or (_ for _ in ()).throw(HTTPException(404))
-    return render(request, "tx_form.html", t=t, new=False, back=request.headers.get("referer", ""), **catalogs(db))
+    return render(request, "tx_form.html", t=t, new=False, back=request.headers.get("referer", ""), rate=L.usd_rate(db), **catalogs(db))
 
 
 @app.post("/movimientos/{tid}")

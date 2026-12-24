@@ -10,7 +10,7 @@
     <label><input type="radio" name="kind" value="{{k}}" {{ 'checked' if t.kind == k }}><span>{{lbl}}</span></label>
     {% endfor %}
   </div>
-  <div class="field"><label>Monto</label>
+  <div class="field"><label>Monto <span class="muted" id="fromcur"></span></label>
     <input class="amount-input num" name="amount" inputmode="decimal" placeholder="0.00" value="{{ (t.amount|abs)|plain if t.amount else '' }}" required autofocus></div>
   <div class="row wrap-m">
     <div class="field"><label>Fecha</label><input type="date" name="date" value="{{ t.date }}" required></div>
@@ -22,8 +22,13 @@
       <div class="field"><label>Cuenta destino</label>{{ acc_select(accounts, t.to_account_id, 'to_account_id', 'Elegir…', attrs='id=toacc') }}<div class="cardbal xs" id="toaccbal"></div></div>
       <div class="field" id="toenvbox"><label>Sobre destino</label><select name="to_envelope_id" id="toenv" data-selected="{{ t.to_envelope_id or '' }}"></select></div>
     </div>
-    <div class="field" id="toamtbox"><label>Monto que llega <span class="muted" id="tocur"></span></label>
-      <input name="to_amount" inputmode="decimal" value="{{ t.to_amount|plain if t.to_amount else '' }}" placeholder="Se calcula con la tasa si lo dejas vacío"></div>
+    <div class="row wrap-m" id="toamtbox">
+      <div class="field" style="max-width:190px"><label>Tasa <span class="muted">(RD$ por US$)</span></label>
+        <input name="xrate" id="xrate" inputmode="decimal" value="{{ rate }}"></div>
+      <div class="field"><label>Monto que llega <span class="muted" id="tocur"></span></label>
+        <input name="to_amount" id="toamt" inputmode="decimal" value="{{ t.to_amount|plain if t.to_amount else '' }}" placeholder="0.00"></div>
+    </div>
+    <div class="xs muted" id="xhint" style="margin:-6px 0 12px">Escribe el monto en cualquiera de las dos monedas: el otro se calcula con la tasa.</div>
   </div>
   <div class="field"><label>Descripción</label><input name="description" id="desc" value="{{ t.description }}" placeholder="Ej.: Supermercado Bravo" autocomplete="off"></div>
   <div class="field"><label>Categoría</label>{{ cat_flat(cats_flat, t.category_id, attrs='id=cat') }}
@@ -44,6 +49,34 @@
 <script>
 const ENV = {{ envelopes_json|safe }}, CUR = {{ currency_json|safe }}, RULES = {{ rules_json|safe }}, HIST = {{ history_json|safe }};
 txForm(ENV, CUR);
+// transferencia entre pesos y dólares: tasa y cálculo en las dos direcciones
+(function () {
+  const amt = document.querySelector('input[name=amount]'), to = document.getElementById('toamt'), rt = document.getElementById('xrate');
+  const acc = document.getElementById('acc'), toacc = document.getElementById('toacc');
+  const n = v => parseFloat((v || '').replace(/,/g, '')) || 0;
+  let lead = 'from';
+  function cross() { const k = document.querySelector('input[name=kind]:checked').value;
+    return k === 'transferencia' && toacc.value && CUR[acc.value] !== CUR[toacc.value]; }
+  function conv() {
+    document.getElementById('fromcur').textContent = cross() ? '(' + CUR[acc.value] + ')' : '';
+    document.getElementById('xhint').style.display = cross() ? '' : 'none';
+    if (!cross()) return;
+    const r = n(rt.value); if (!r) return;
+    const toUSD = CUR[toacc.value] === 'USD';
+    if (lead === 'from' && n(amt.value)) to.value = fmtNum(toUSD ? n(amt.value) / r : n(amt.value) * r);
+    else if (lead === 'to' && n(to.value)) amt.value = fmtNum(toUSD ? n(to.value) * r : n(to.value) / r);
+  }
+  // al editar una transferencia ya guardada, la tasa sale de sus montos
+  if (n(amt.value) && n(to.value) && cross()) {
+    const toUSD = CUR[toacc.value] === 'USD';
+    rt.value = (toUSD ? n(amt.value) / n(to.value) : n(to.value) / n(amt.value)).toFixed(2);
+  }
+  amt.addEventListener('input', e => { if (e.isTrusted) { lead = 'from'; conv(); } });
+  to.addEventListener('input', e => { if (e.isTrusted) { lead = 'to'; conv(); } });
+  rt.addEventListener('input', conv);
+  document.getElementById('txform').addEventListener('change', e => { if (e.target.tagName === 'SELECT' || e.target.name === 'kind') conv(); });
+  conv();
+})();
 // balance de la tarjeta elegida (como referencia, igual que en Nómina)
 const CARDBAL = {{ cardbal_json|safe }};
 function showCardBal(sel, box) {
