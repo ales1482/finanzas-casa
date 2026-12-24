@@ -1,3 +1,4 @@
+import re
 import hashlib, json, os, secrets, shutil, uuid, csv, io
 from datetime import date, datetime, timedelta
 from fastapi import FastAPI, Request, Form, UploadFile, File, Depends, HTTPException
@@ -413,6 +414,28 @@ def tx_set_category(tid: int, db: Session = Depends(get_db), category_id: str = 
 
 
 # ---------------- cuentas ----------------
+SHARED = "Compartida"
+
+
+def _owners(db):
+    return [u.display_name for u in db.scalars(select(User).order_by(User.id))]
+
+
+def account_owner(a, owners, by_name=None):
+    """Titular de la cuenta: el elegido; si no, el de su gemela en pesos (TC X USD → TC X);
+    si no, se deduce del nombre (TC Carmen → Carmen, TC Ale → Alejandro)."""
+    if a.owner:
+        return a.owner
+    if by_name and a.name.upper().endswith(" USD"):
+        twin = by_name.get(a.name[:-4].strip())
+        if twin and twin.owner:
+            return twin.owner
+    words = set(re.split(r"[^A-Z0-9]+", L.norm(a.name)))
+    for o in owners:
+        no = L.norm(o)
+        if no in words or (len(no) >= 3 and any(len(w) >= 3 and no.startswith(w) for w in words if w not in ("TC", "USD", "DOP"))):
+            return o
+    return ""
 @app.get("/cuentas", response_class=HTMLResponse)
 def accounts_page(request: Request, db: Session = Depends(get_db), mes: str = ""):
     ym = mes or L.current_month()
@@ -421,23 +444,34 @@ def accounts_page(request: Request, db: Session = Depends(get_db), mes: str = ""
     accounts = [a for a in db.scalars(select(Account).order_by(Account.archived, Account.sort, Account.name)) if not L.is_system(a)]
     ends = {m: L.account_balances(db, L.month_bounds(m)[1]) for m in months}
     rows = []
+    owners = _owners(db)
     for kind in ("corriente", "ahorro", "nomina", "tarjeta"):
         accs = [a for a in accounts if a.kind == kind]
-        if accs:
-            rows.append({"label": KIND_LABEL[kind], "accounts": accs})
+        if not accs:
+            continue
+        row = {"label": KIND_LABEL[kind], "accounts": accs}
+        if kind == "tarjeta":  # subdividir por titular
+            by_name = {a.name: a for a in accs}
+            subs = []
+            for o in owners + [SHARED, ""]:
+                g = [a for a in accs if (account_owner(a, owners, by_name) or "") == o]
+                if g:
+                    subs.append({"label": f"Tarjetas de {o}" if o and o != SHARED else ("Compartidas" if o else "Otras tarjetas"), "accounts": g})
+            row["subs"] = subs
+        rows.append(row)
     return render(request, "accounts.html", rows=rows, months=months, ends=ends, ym=ym, om=om,
                   bal=L.account_balances(db), ebal=L.envelope_balances(db))
 
 
 @app.get("/cuentas/nueva", response_class=HTMLResponse)
-def account_new(request: Request):
-    return render(request, "account_form.html", a=Account(kind="corriente", currency="DOP", opening_balance=0,
+def account_new(request: Request, db: Session = Depends(get_db)):
+    return render(request, "account_form.html", owners=_owners(db), a=Account(kind="corriente", currency="DOP", opening_balance=0,
                                                          opening_date=date.today()), new=True)
 
 
 @app.get("/cuentas/{aid}/editar", response_class=HTMLResponse)
 def account_edit(request: Request, aid: int, db: Session = Depends(get_db)):
-    return render(request, "account_form.html", a=db.get(Account, aid), new=False)
+    return render(request, "account_form.html", owners=_owners(db), a=db.get(Account, aid), new=False)
 
 
 @app.post("/cuentas/guardar")
@@ -451,6 +485,7 @@ async def account_save(request: Request, db: Session = Depends(get_db)):
     a.opening_date = date.fromisoformat(f.get("opening_date") or "2025-12-31")
     a.archived = bool(f.get("archived"))
     a.sort = int(f.get("sort") or 0)
+    a.owner = (f.get("owner") or "").strip() or None
     if not a.id:
         db.add(a)
     db.flush()

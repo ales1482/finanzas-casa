@@ -165,3 +165,6 @@ a.card{display:block;color:inherit} a.card:hover{border-color:#cfd9d3}
 @media (max-width: 700px) { .acct-table { min-width: 0 !important; } .acct-table .acct-name { width: 55%; } }
 
 .cardbal{margin-top:5px;color:var(--muted)}
+
+.acct-table tr.subhead td{padding-top:14px;padding-bottom:6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent);border-bottom:1px solid var(--line)}
+.acct-table tr.subhead:first-child td{padding-top:6px}

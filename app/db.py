@@ -50,6 +50,7 @@ class Account(Base):
     opening_date: Mapped[date] = mapped_column(Date, default=date(2025, 12, 31))
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
     sort: Mapped[int] = mapped_column(Integer, default=0)
+    owner: Mapped[str | None] = mapped_column(String(40), nullable=True)  # titular (Alejandro, Carmen…) o vacío
     envelopes: Mapped[list["Envelope"]] = relationship(back_populates="account", order_by="Envelope.sort")
 
 

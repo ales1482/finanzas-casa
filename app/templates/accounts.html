@@ -11,11 +11,14 @@
   <table class="tight acct-table" style="min-width:{{ 230 + months|length * 105 }}px">
     <thead><tr><th class="acct-name">Cuenta</th>{% for m in months %}<th class="right {{ 'hide-m' if not loop.last and loop.index < 10 }}">{{ MESES[m[5:]|int][:3] }} {{ m[2:4] }}</th>{% endfor %}</tr></thead>
     <tbody>
-    {% for a in r.accounts %}
+    {% for g in (r.subs or [{'label': None, 'accounts': r.accounts}]) %}
+    {% if g.label %}<tr class="subhead"><td colspan="{{ months|length + 1 }}">{{ g.label }}</td></tr>{% endif %}
+    {% for a in g.accounts %}
       <tr style="{{ 'opacity:.5' if a.archived }}"><td><a href="/cuentas/{{a.id}}"><b>{{ a.name }}</b></a> <span class="xs muted">{{ a.currency }}</span></td>
       {% set am = a.opening_date.strftime('%Y-%m') %}{% for m in months %}{% set v = ends[m].get(a.id, 0) %}<td class="right num small {{ 'neg' if v < 0 and m >= am }} {{ 'hide-m' if not loop.last and loop.index < 10 }}">{% if m < am %}<span class="muted">—</span>{% else %}{{ v|money(symbol=False) }}{% endif %}</td>{% endfor %}</tr>
       {% for e in a.envelopes %}<tr><td class="small muted" style="padding-left:24px">↳ {{ e.name }}</td>
         <td colspan="{{ months|length - 1 }}" class="hide-m"></td><td class="right num small muted">{{ ebal.get(e.id,0)|money(symbol=False) }}</td></tr>{% endfor %}
+    {% endfor %}
     {% endfor %}
     </tbody>
   </table>

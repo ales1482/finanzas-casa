@@ -8,6 +8,10 @@
     <div class="field"><label>Tipo</label><select name="kind">
       {% for k,l in [('corriente','Cuenta corriente / débito'),('ahorro','Cuenta de ahorro'),('nomina','Cuenta de nómina'),('tarjeta','Tarjeta de crédito')] %}<option value="{{k}}" {{ 'selected' if a.kind==k }}>{{l}}</option>{% endfor %}</select></div>
     <div class="field"><label>Moneda</label><select name="currency">{% for c in ['DOP','USD'] %}<option {{ 'selected' if a.currency==c }}>{{c}}</option>{% endfor %}</select></div>
+    <div class="field"><label>Titular</label><select name="owner">
+      <option value="">Según el nombre</option>
+      {% for o in owners + ['Compartida'] %}<option {{ 'selected' if a.owner == o }}>{{ o }}</option>{% endfor %}</select>
+      <div class="xs muted" style="margin-top:4px">Agrupa las tarjetas en Cuentas.</div></div>
   </div>
   <div class="row wrap-m">
     <div class="field"><label>Saldo inicial</label><input name="opening_balance" inputmode="decimal" value="{{ a.opening_balance|plain }}">
